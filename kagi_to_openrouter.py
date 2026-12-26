@@ -35,6 +35,7 @@ _ID_LENGTH = 20
 
 _TEXT_PART_TYPES = frozenset({"text", "input_text", "output_text"})
 _REASONING_KEYS = ("reasoning", "reasoning_content", "thinking")
+_REFERENCE_KEYS = ("references", "citations", "sources", "search_results")
 _ASSISTANT_METRIC_KEYS = (
     "model_name",
     "model_version",
@@ -43,6 +44,22 @@ _ASSISTANT_METRIC_KEYS = (
     "cost_usd",
     "duration_ms",
 )
+
+# Enumerations OpenRouter's export schema validates against.
+_MESSAGE_TYPES = frozenset({"user", "assistant", "system"})
+_CONTEXTS = frozenset({"main-chat", "artifact-chat"})
+_CONTENT_TYPES = frozenset({"text", "artifact", "artifact-version"})
+_STATUSES = frozenset({"completed", "incomplete", "in_progress"})
+_INPUT_ROLES = frozenset({"user", "system", "developer"})
+_SPECIAL_CHARACTERS = frozenset({"USER", "SYSTEM", "DELETED"})
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 class ConversionError(ValueError):
@@ -128,25 +145,40 @@ def extract_reasoning(message: Mapping[str, Any]) -> str:
     return ""
 
 
-def references_to_annotations(references: Any) -> list[dict[str, Any]]:
-    """Map Kagi source references onto OpenRouter ``url_citation`` annotations."""
+def references_to_annotations(references: Any, text: str) -> list[dict[str, Any]]:
+    """Map Kagi source references onto OpenRouter ``url_citation`` annotations.
+
+    OpenRouter's ``url_citation`` requires ``title``, ``start_index`` and
+    ``end_index``; a reference missing them is anchored to the whole message,
+    because Kagi does not record citation offsets.
+    """
     if not isinstance(references, list):
         return []
+    text_length = len(text)
     annotations = []
     for reference in references:
         if isinstance(reference, str):
-            url, title = reference, None
+            url, title, start, end = reference, None, None, None
         elif isinstance(reference, dict):
             url = reference.get("url") or reference.get("link") or reference.get("href")
             title = reference.get("title") or reference.get("name")
+            start = reference.get("start_index")
+            end = reference.get("end_index")
         else:
             continue
         if not isinstance(url, str) or not url:
             continue
-        annotation: dict[str, Any] = {"type": "url_citation", "url": url}
-        if isinstance(title, str) and title:
-            annotation["title"] = title
-        annotations.append(annotation)
+        start_index = min(start, text_length) if isinstance(start, int) else 0
+        end_index = end if isinstance(end, int) else text_length
+        annotations.append(
+            {
+                "type": "url_citation",
+                "url": url,
+                "title": title if isinstance(title, str) and title else url,
+                "start_index": max(start_index, 0),
+                "end_index": min(max(end_index, start_index), text_length),
+            }
+        )
     return annotations
 
 
@@ -258,6 +290,14 @@ def _build_character(
 # --------------------------------------------------------------------------- #
 
 
+def _first_list(message: Mapping[str, Any]) -> Any:
+    for key in _REFERENCE_KEYS:
+        value = message.get(key)
+        if isinstance(value, list):
+            return value
+    return None
+
+
 def _prepare_messages(
     messages: Iterable[Any], fallback_timestamp: datetime, fallback_model: str | None
 ) -> list[dict[str, Any]]:
@@ -272,12 +312,13 @@ def _prepare_messages(
         model_name = raw.get("model_name") or raw.get("model")
         if not isinstance(model_name, str) or not model_name:
             model_name = fallback_model if role == "assistant" else None
+        text = extract_text(raw.get("content"))
         prepared.append(
             {
                 "role": role,
-                "text": extract_text(raw.get("content")),
+                "text": text,
                 "reasoning": extract_reasoning(raw),
-                "annotations": references_to_annotations(raw.get("references")),
+                "annotations": references_to_annotations(_first_list(raw), text),
                 "model_name": model_name,
                 "timestamp": parse_timestamp(raw.get("created_at")) or fallback_timestamp,
                 "metrics": {
@@ -286,6 +327,37 @@ def _prepare_messages(
             }
         )
     return prepared
+
+
+def _native_metrics(metrics: Mapping[str, Any]) -> dict[str, Any]:
+    """Map Kagi usage numbers onto the metadata fields OpenRouter itself writes."""
+    native: dict[str, Any] = {}
+    tokens = metrics.get("tokens")
+    if _is_int(tokens):
+        native["tokensCount"] = tokens
+    cost = metrics.get("cost_usd")
+    if _is_number(cost):
+        native["cost"] = f"{cost:.10f}".rstrip("0").rstrip(".") or "0"
+    speed = metrics.get("tokens_per_second")
+    if _is_number(speed):
+        native["tokensPerSecond"] = speed
+    duration = metrics.get("duration_ms")
+    if _is_number(duration):
+        native["duration"] = duration
+    return native
+
+
+def _item_references(
+    created: list[tuple[str, str]], *, indexed: bool
+) -> list[dict[str, Any]]:
+    """Build the message's item references; assistant items carry their order."""
+    references = []
+    for index, (item_id, item_type) in enumerate(created):
+        reference: dict[str, Any] = {"id": item_id, "type": item_type}
+        if indexed:
+            reference.update({"outputIndex": index, "sequenceIndex": index})
+        references.append(reference)
+    return references
 
 
 def convert_export(
@@ -371,7 +443,15 @@ def convert_export(
     for message in prepared:
         timestamp = message["timestamp"]
         message_id = ids.new("msg", timestamp)
-        is_assistant = message["role"] == "assistant"
+        role = message["role"]
+        is_assistant = role == "assistant"
+        is_system = role == "system"
+        message_type = "assistant" if is_assistant else "system" if is_system else "user"
+        if is_assistant:
+            character_id = character_ids[message["slug"]]
+        else:
+            character_id = "SYSTEM" if is_system else "USER"
+
         entry: dict[str, Any] = {"id": message_id}
         if parent_id is not None:
             entry["parentMessageId"] = parent_id
@@ -379,19 +459,17 @@ def convert_export(
             {
                 "context": CONTEXT,
                 "contentType": "text",
-                "characterId": character_ids[message["slug"]]
-                if is_assistant
-                else "USER",
+                "characterId": character_id,
                 "createdAt": format_timestamp(timestamp),
                 "updatedAt": format_timestamp(timestamp),
                 "isEdited": False,
                 "isRetrying": False,
                 "isCollapsed": False,
-                "type": "assistant" if is_assistant else "user",
+                "type": message_type,
             }
         )
 
-        item_entry: dict[str, Any] = {"type": "message"}
+        created: list[tuple[str, str]] = []
         if is_assistant:
             item_id = ids.new("a-msg-item", timestamp)
             out_items[item_id] = {
@@ -412,21 +490,26 @@ def convert_export(
                     ],
                 },
             }
+            created.append((item_id, "message"))
+
             metadata: dict[str, Any] = {
                 "plugins": [],
                 "variantSlug": message["slug"],
                 "requestedModel": message["slug"],
                 "serverTools": {"webSearchEngine": "auto", "webFetchEngine": "auto"},
             }
-            if message["metrics"]:
-                metadata["kagi"] = dict(message["metrics"])
+            metadata.update(_native_metrics(message["metrics"]))
+            extras = {
+                key: message["metrics"][key]
+                for key in ("model_name", "model_version")
+                if key in message["metrics"]
+            }
+            if extras:
+                metadata["kagi"] = extras
             entry["isGenerating"] = False
             entry["metadata"] = metadata
-            item_entry.update({"outputIndex": 0, "sequenceIndex": 0})
 
             if message["reasoning"]:
-                # OpenRouter links reasoning items through messageId only; the
-                # message's own item list keeps just the message item.
                 reasoning_id = ids.new("rs", timestamp)
                 out_items[reasoning_id] = {
                     "id": reasoning_id,
@@ -435,11 +518,15 @@ def convert_export(
                         "id": reasoning_id,
                         "type": "reasoning",
                         "status": "completed",
+                        "content": [
+                            {"type": "reasoning_text", "text": message["reasoning"]}
+                        ],
                         "summary": [
                             {"type": "summary_text", "text": message["reasoning"]}
                         ],
                     },
                 }
+                created.append((reasoning_id, "reasoning"))
         else:
             item_id = ids.new("item", timestamp)
             out_items[item_id] = {
@@ -447,12 +534,14 @@ def convert_export(
                 "messageId": message_id,
                 "data": {
                     "type": "message",
-                    "role": message["role"],
+                    # OpenRouter only accepts user, system and developer here.
+                    "role": role if role in _INPUT_ROLES else "user",
                     "content": [{"type": "input_text", "text": message["text"]}],
                 },
             }
+            created.append((item_id, "message"))
 
-        entry["items"] = [{"id": item_id, **item_entry}]
+        entry["items"] = _item_references(created, indexed=is_assistant)
 
         out_messages[message_id] = entry
         parent_id = message_id
@@ -479,13 +568,24 @@ def convert_export(
 
 
 def validate_export(export: Mapping[str, Any]) -> list[str]:
-    """Return a list of consistency problems found in an OpenRouter export."""
+    """Check an export against the constraints OpenRouter's importer enforces.
+
+    OpenRouter parses uploads with a schema that requires specific keys and
+    literal values (``url_citation.title``, ``start_index``/``end_index``, message
+    item roles, and so on). One invalid entry rejects the whole upload, so every
+    check here mirrors a rule from that schema.
+    """
     problems: list[str] = []
 
     if export.get("version") != TARGET_VERSION:
         problems.append(f'version should be "{TARGET_VERSION}"')
+    if "title" in export and not isinstance(export["title"], str):
+        problems.append('"title" must be a string')
     for key in ("characters", "messages", "items"):
         if not isinstance(export.get(key), dict):
+            problems.append(f'"{key}" must be an object')
+    for key in ("artifacts", "artifactFiles", "artifactVersions", "artifactFileContents"):
+        if key in export and not isinstance(export[key], dict):
             problems.append(f'"{key}" must be an object')
     if problems:
         return problems
@@ -495,41 +595,236 @@ def validate_export(export: Mapping[str, Any]) -> list[str]:
     items = export["items"]
 
     for key, character in characters.items():
+        where = f"character {key}"
+        if not isinstance(character, dict):
+            problems.append(f"{where}: must be an object")
+            continue
         if character.get("id") != key:
-            problems.append(f"character {key}: id does not match key")
-        if not character.get("model"):
-            problems.append(f"character {key}: missing model")
+            problems.append(f"{where}: id does not match key")
+        for field in ("createdAt", "updatedAt"):
+            if not isinstance(character.get(field), (str, int, float)):
+                problems.append(f"{where}: {field} must be a string")
+        if not isinstance(character.get("model", ""), str):
+            problems.append(f"{where}: model must be a string")
+        sampling = character.get("samplingParameters")
+        if sampling is not None:
+            if not isinstance(sampling, dict):
+                problems.append(f"{where}: samplingParameters must be an object")
+            else:
+                for name, value in sampling.items():
+                    if not _is_number(value):
+                        problems.append(
+                            f"{where}: samplingParameters.{name} must be a number"
+                        )
+        reasoning = character.get("reasoning")
+        if reasoning is not None:
+            if not isinstance(reasoning, dict):
+                problems.append(f"{where}: reasoning must be an object")
+            elif "enabled" in reasoning and not isinstance(reasoning["enabled"], bool):
+                problems.append(f"{where}: reasoning.enabled must be a boolean")
 
     item_owner: dict[str, str] = {}
     for key, item in items.items():
+        where = f"item {key}"
+        if not isinstance(item, dict):
+            problems.append(f"{where}: must be an object")
+            continue
         if item.get("id") != key:
-            problems.append(f"item {key}: id does not match key")
-        owner = item.get("messageId")
-        if owner not in messages:
-            problems.append(f"item {key}: unknown messageId {owner!r}")
+            problems.append(f"{where}: id does not match key")
+        if not isinstance(item.get("messageId"), str):
+            problems.append(f"{where}: messageId must be a string")
+        elif item["messageId"] not in messages:
+            problems.append(f"{where}: unknown messageId {item['messageId']!r}")
         else:
-            item_owner[key] = owner
+            item_owner[key] = item["messageId"]
+        data = item.get("data")
+        if not isinstance(data, dict):
+            problems.append(f"{where}: data must be an object")
+            continue
+        problems.extend(_validate_item_data(where, data))
 
     for key, message in messages.items():
+        where = f"message {key}"
+        if not isinstance(message, dict):
+            problems.append(f"{where}: must be an object")
+            continue
         if message.get("id") != key:
-            problems.append(f"message {key}: id does not match key")
+            problems.append(f"{where}: id does not match key")
+        message_type = message.get("type")
+        if message_type not in _MESSAGE_TYPES:
+            problems.append(f"{where}: unknown type {message_type!r}")
+        for field in ("createdAt", "updatedAt"):
+            if not isinstance(message.get(field), (str, int, float)):
+                problems.append(f"{where}: {field} must be a string")
         character_id = message.get("characterId")
-        if character_id != "USER" and character_id not in characters:
-            problems.append(f"message {key}: unknown characterId {character_id!r}")
+        if not isinstance(character_id, str):
+            problems.append(f"{where}: characterId must be a string")
+        elif character_id not in _SPECIAL_CHARACTERS and character_id not in characters:
+            problems.append(f"{where}: unknown characterId {character_id!r}")
+        elif character_id == "SYSTEM" and message_type != "system":
+            problems.append(f'{where}: SYSTEM character requires type "system"')
+        elif character_id == "USER" and message_type != "user":
+            problems.append(f'{where}: USER character requires type "user"')
         parent = message.get("parentMessageId")
         if parent is not None and parent not in messages:
-            problems.append(f"message {key}: unknown parentMessageId {parent!r}")
-        for reference in message.get("items") or []:
-            item_id = reference.get("id")
-            if item_id not in items:
-                problems.append(f"message {key}: unknown item {item_id!r}")
-            elif item_owner.get(item_id) != key:
-                problems.append(
-                    f"message {key}: item {item_id!r} belongs to another message"
-                )
-        if not message.get("items"):
-            problems.append(f"message {key}: has no items")
+            problems.append(f"{where}: unknown parentMessageId {parent!r}")
+        if message.get("context") not in _CONTEXTS:
+            problems.append(f"{where}: context must be one of {sorted(_CONTEXTS)}")
+        if message.get("contentType") not in _CONTENT_TYPES:
+            problems.append(
+                f"{where}: contentType must be one of {sorted(_CONTENT_TYPES)}"
+            )
+        metadata = message.get("metadata")
+        if metadata is not None:
+            if not isinstance(metadata, dict):
+                problems.append(f"{where}: metadata must be an object")
+            elif "cost" in metadata and not isinstance(metadata["cost"], str):
+                problems.append(f"{where}: metadata.cost must be a string")
 
+        references = message.get("items")
+        if not isinstance(references, list) or not references:
+            problems.append(f"{where}: items must be a non-empty array")
+            continue
+        for reference in references:
+            if not isinstance(reference, dict) or not isinstance(
+                reference.get("id"), str
+            ):
+                problems.append(f"{where}: item reference must have a string id")
+                continue
+            item_id = reference["id"]
+            if item_id not in items:
+                problems.append(f"{where}: unknown item {item_id!r}")
+            elif item_owner.get(item_id) != key:
+                problems.append(f"{where}: item {item_id!r} belongs to another message")
+            for field in ("outputIndex", "sequenceIndex"):
+                if field in reference and not _is_int(reference[field]):
+                    problems.append(f"{where}: {field} must be an integer")
+
+    referenced = {
+        reference["id"]
+        for message in messages.values()
+        if isinstance(message, dict)
+        for reference in message.get("items") or []
+        if isinstance(reference, dict) and isinstance(reference.get("id"), str)
+    }
+    for item_id in items:
+        if item_id not in referenced:
+            problems.append(
+                f"item {item_id}: not referenced by its message, so it is not rendered"
+            )
+
+    return problems
+
+
+def _validate_item_data(where: str, data: Mapping[str, Any]) -> list[str]:
+    problems: list[str] = []
+    item_type = data.get("type")
+
+    if item_type == "message":
+        role = data.get("role")
+        content = data.get("content")
+        if role == "assistant":
+            if "id" in data and not isinstance(data["id"], str):
+                problems.append(f"{where}: assistant message item id must be a string")
+            if "status" in data and data["status"] not in _STATUSES:
+                problems.append(f"{where}: unknown status {data['status']!r}")
+            if not isinstance(content, list):
+                return problems + [f"{where}: assistant content must be an array"]
+            for part in content:
+                if not isinstance(part, dict):
+                    problems.append(f"{where}: content part must be an object")
+                elif part.get("type") == "output_text":
+                    problems.extend(_validate_output_text(where, part))
+                elif part.get("type") == "refusal":
+                    if not isinstance(part.get("refusal"), str):
+                        problems.append(f"{where}: refusal text must be a string")
+                else:
+                    problems.append(
+                        f"{where}: unsupported assistant content {part.get('type')!r}"
+                    )
+        else:
+            if role not in _INPUT_ROLES:
+                problems.append(f"{where}: input message role {role!r} is not allowed")
+            if isinstance(content, str) or content is None:
+                pass
+            elif isinstance(content, list):
+                for part in content:
+                    if not isinstance(part, dict):
+                        problems.append(f"{where}: content part must be an object")
+                    elif part.get("type") == "input_text":
+                        if not isinstance(part.get("text"), str):
+                            problems.append(f"{where}: input_text needs a string text")
+                    elif part.get("type") not in {"input_image", "input_file"}:
+                        problems.append(
+                            f"{where}: unsupported input content {part.get('type')!r}"
+                        )
+            else:
+                problems.append(f"{where}: content must be an array or string")
+    elif item_type == "reasoning":
+        if "id" in data and not isinstance(data["id"], str):
+            problems.append(f"{where}: reasoning item id must be a string")
+        if "status" in data and data["status"] not in _STATUSES:
+            problems.append(f"{where}: unknown status {data['status']!r}")
+        summary = data.get("summary")
+        if not isinstance(summary, list):
+            problems.append(f"{where}: reasoning summary must be an array")
+        else:
+            for part in summary:
+                if not isinstance(part, dict) or part.get("type") != "summary_text":
+                    problems.append(f"{where}: summary parts must be summary_text")
+                elif not isinstance(part.get("text"), str):
+                    problems.append(f"{where}: summary_text needs a string text")
+        content = data.get("content")
+        if content is not None:
+            if not isinstance(content, list):
+                problems.append(f"{where}: reasoning content must be an array")
+            else:
+                for part in content:
+                    if not isinstance(part, dict) or part.get("type") != "reasoning_text":
+                        problems.append(f"{where}: content parts must be reasoning_text")
+        if "encrypted_content" in data and not (
+            data["encrypted_content"] is None
+            or isinstance(data["encrypted_content"], str)
+        ):
+            problems.append(f"{where}: encrypted_content must be a string or null")
+
+    return problems
+
+
+def _validate_output_text(where: str, part: Mapping[str, Any]) -> list[str]:
+    problems: list[str] = []
+    if not isinstance(part.get("text"), str):
+        problems.append(f"{where}: output_text needs a string text")
+    annotations = part.get("annotations")
+    if annotations is None:
+        return problems
+    if not isinstance(annotations, list):
+        return problems + [f"{where}: annotations must be an array"]
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            problems.append(f"{where}: annotation must be an object")
+        elif annotation.get("type") == "url_citation":
+            for field in ("url", "title"):
+                if not isinstance(annotation.get(field), str):
+                    problems.append(f"{where}: url_citation.{field} must be a string")
+            for field in ("start_index", "end_index"):
+                if not _is_int(annotation.get(field)):
+                    problems.append(f"{where}: url_citation.{field} must be an integer")
+        elif annotation.get("type") == "file_citation":
+            for field in ("file_id", "filename"):
+                if not isinstance(annotation.get(field), str):
+                    problems.append(f"{where}: file_citation.{field} must be a string")
+            if not _is_int(annotation.get("index")):
+                problems.append(f"{where}: file_citation.index must be an integer")
+        elif annotation.get("type") == "file_path":
+            if not isinstance(annotation.get("file_id"), str):
+                problems.append(f"{where}: file_path.file_id must be a string")
+            if not _is_int(annotation.get("index")):
+                problems.append(f"{where}: file_path.index must be an integer")
+        else:
+            problems.append(
+                f"{where}: unsupported annotation {annotation.get('type')!r}"
+            )
     return problems
 
 
@@ -566,6 +861,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  kagi_to_openrouter.py 'Greeting Response.json'\n"
             "  kagi_to_openrouter.py export.json -o chat.json --seed 7\n"
             "  kagi_to_openrouter.py export.json --model-map models.json\n"
+            "  kagi_to_openrouter.py --check 'OpenRouter Chat.json'\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -602,9 +898,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="validate the generated export and fail if it is inconsistent",
+        help="validate the export and fail if it is inconsistent (an existing "
+        f"{TARGET_VERSION} export is validated in place)",
     )
     return parser
+
+
+def _is_openrouter_export(data: Any) -> bool:
+    return (
+        isinstance(data, Mapping)
+        and data.get("version") == TARGET_VERSION
+        and isinstance(data.get("messages"), dict)
+    )
+
+
+def _report_problems(problems: list[str]) -> bool:
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    return bool(problems)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -613,6 +924,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         source = _read_json(args.input, "input file")
+        if args.check and _is_openrouter_export(source):
+            return _report_problems(validate_export(source))
         model_map = _read_json(args.model_map, "model map") if args.model_map else {}
         model_info = _read_json(args.model_info, "model info") if args.model_info else {}
         if not isinstance(model_map, dict):
@@ -631,12 +944,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    if args.check:
-        problems = validate_export(export)
-        if problems:
-            for problem in problems:
-                print(f"error: {problem}", file=sys.stderr)
-            return 1
+    if args.check and _report_problems(validate_export(export)):
+        return 1
 
     rendered = json.dumps(export, indent=args.indent, ensure_ascii=False) + "\n"
     output = args.output or _default_output(args.input)

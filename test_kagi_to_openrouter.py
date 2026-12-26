@@ -96,12 +96,20 @@ class ConvertSampleTest(unittest.TestCase):
         self.assertEqual(assistant_item["content"][0]["text"], "Hi")
         self.assertEqual(assistant_item["content"][0]["annotations"], [])
 
-    def test_kagi_metrics_preserved(self) -> None:
+    def test_kagi_metrics_use_native_metadata_fields(self) -> None:
         chain = messages_in_order(self.export)
         metadata = chain[1]["metadata"]
-        self.assertEqual(metadata["kagi"]["tokens"], 5516)
-        self.assertEqual(metadata["kagi"]["cost_usd"], 0.000558)
-        self.assertEqual(metadata["kagi"]["model_version"], "accounts/fireworks/models/deepseek-v4p1-flash-1214")
+        self.assertEqual(metadata["tokensCount"], 5516)
+        self.assertEqual(metadata["cost"], "0.000558")
+        self.assertEqual(metadata["tokensPerSecond"], 12.43)
+        self.assertEqual(metadata["duration"], 1168)
+        self.assertEqual(
+            metadata["kagi"],
+            {
+                "model_name": "deepseek-v4-1-flash",
+                "model_version": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+            },
+        )
         self.assertEqual(metadata["requestedModel"], "deepseek-v4-1-flash")
         self.assertNotIn("metadata", chain[0])
 
@@ -191,12 +199,14 @@ class ConversionBehaviourTest(unittest.TestCase):
         self.assertEqual(len(chain), 5)
         self.assertEqual(
             [m["type"] for m in chain],
-            ["user", "user", "assistant", "user", "assistant"],
+            ["system", "user", "assistant", "user", "assistant"],
         )
+        self.assertEqual(chain[0]["characterId"], "SYSTEM")
+        self.assertEqual(item_data(export, chain[0])[0]["role"], "system")
         for parent, child in zip(chain, chain[1:]):
             self.assertEqual(child["parentMessageId"], parent["id"])
 
-    def test_reasoning_item_and_annotations(self) -> None:
+    def test_reasoning_item_is_referenced_with_plaintext(self) -> None:
         export = convert(self.build_export())
         chain = messages_in_order(export)
         assistant = chain[2]
@@ -207,21 +217,31 @@ class ConversionBehaviourTest(unittest.TestCase):
             if item["data"]["type"] == "reasoning"
         ]
         self.assertEqual(len(reasoning_items), 1)
-        self.assertEqual(reasoning_items[0]["messageId"], assistant["id"])
+        reasoning = reasoning_items[0]
+        self.assertEqual(reasoning["messageId"], assistant["id"])
         self.assertEqual(
-            reasoning_items[0]["data"]["summary"],
+            reasoning["data"]["summary"],
             [{"type": "summary_text", "text": "Thinking about greetings"}],
         )
-        self.assertNotIn(
-            reasoning_items[0]["id"], [ref["id"] for ref in assistant["items"]]
-        )
-
-        annotations = item_data(export, assistant)[0]["content"][0]["annotations"]
         self.assertEqual(
-            annotations,
+            reasoning["data"]["content"],
+            [{"type": "reasoning_text", "text": "Thinking about greetings"}],
+        )
+        self.assertEqual(
+            assistant["items"],
             [
-                {"type": "url_citation", "url": "https://example.com", "title": "Example"},
-                {"type": "url_citation", "url": "https://kagi.com"},
+                {
+                    "id": item_data(export, assistant)[0]["id"],
+                    "type": "message",
+                    "outputIndex": 0,
+                    "sequenceIndex": 0,
+                },
+                {
+                    "id": reasoning["id"],
+                    "type": "reasoning",
+                    "outputIndex": 1,
+                    "sequenceIndex": 1,
+                },
             ],
         )
 
@@ -229,6 +249,70 @@ class ConversionBehaviourTest(unittest.TestCase):
             c for c in export["characters"].values() if c["model"] == "kagi-fast"
         )
         self.assertTrue(fast_character["reasoning"]["enabled"])
+
+    def test_annotations_satisfy_url_citation_schema(self) -> None:
+        export = convert(self.build_export())
+        chain = messages_in_order(export)
+        text = item_data(export, chain[2])[0]["content"][0]["text"]
+        annotations = item_data(export, chain[2])[0]["content"][0]["annotations"]
+        self.assertEqual(
+            annotations,
+            [
+                {
+                    "type": "url_citation",
+                    "url": "https://example.com",
+                    "title": "Example",
+                    "start_index": 0,
+                    "end_index": len(text),
+                },
+                {
+                    "type": "url_citation",
+                    "url": "https://kagi.com",
+                    "title": "https://kagi.com",
+                    "start_index": 0,
+                    "end_index": len(text),
+                },
+            ],
+        )
+        self.assertEqual(k2o.validate_export(export), [])
+
+    def test_reference_offsets_are_kept_and_clamped(self) -> None:
+        export = convert(
+            {
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {
+                        "role": "assistant",
+                        "content": "abcdef",
+                        "model_name": "m",
+                        "references": [
+                            {"url": "https://a.test", "start_index": 2, "end_index": 4},
+                            {"url": "https://b.test", "start_index": 3, "end_index": 999},
+                        ],
+                    },
+                ]
+            }
+        )
+        annotations = item_data(export, messages_in_order(export)[1])[0]["content"][0][
+            "annotations"
+        ]
+        self.assertEqual(
+            [(a["start_index"], a["end_index"]) for a in annotations], [(2, 4), (3, 6)]
+        )
+
+    def test_unknown_input_role_becomes_user(self) -> None:
+        export = convert(
+            {
+                "messages": [
+                    {"role": "tool", "content": "tool output"},
+                    {"role": "assistant", "content": "ok", "model_name": "m"},
+                ]
+            }
+        )
+        chain = messages_in_order(export)
+        self.assertEqual(chain[0]["type"], "user")
+        self.assertEqual(item_data(export, chain[0])[0]["role"], "user")
+        self.assertEqual(k2o.validate_export(export), [])
 
     def test_content_parts_are_joined(self) -> None:
         export = convert(self.build_export())
@@ -326,6 +410,57 @@ class ValidationTest(unittest.TestCase):
         self.export["version"] = "orpg.2.0"
         self.assertTrue(any("version" in p for p in k2o.validate_export(self.export)))
 
+    def test_detects_incomplete_url_citation(self) -> None:
+        assistant = next(
+            m for m in self.export["messages"].values() if m["type"] == "assistant"
+        )
+        part = self.export["items"][assistant["items"][0]["id"]]["data"]["content"][0]
+        part["annotations"] = [{"type": "url_citation", "url": "https://example.com"}]
+        problems = k2o.validate_export(self.export)
+        self.assertTrue(any("url_citation.title must be a string" in p for p in problems))
+        self.assertTrue(any("start_index must be an integer" in p for p in problems))
+        self.assertTrue(any("end_index must be an integer" in p for p in problems))
+
+    def test_detects_unreferenced_item(self) -> None:
+        assistant = next(
+            m for m in self.export["messages"].values() if m["type"] == "assistant"
+        )
+        assistant["items"] = []
+        problems = k2o.validate_export(self.export)
+        self.assertTrue(any("items must be a non-empty array" in p for p in problems))
+        self.assertTrue(any("not referenced by its message" in p for p in problems))
+
+    def test_detects_wrong_character_for_message_type(self) -> None:
+        assistant = next(
+            m for m in self.export["messages"].values() if m["type"] == "assistant"
+        )
+        assistant["characterId"] = "USER"
+        self.assertTrue(
+            any("USER character requires type" in p for p in k2o.validate_export(self.export))
+        )
+
+    def test_detects_reasoning_without_summary(self) -> None:
+        export = convert(
+            {
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {
+                        "role": "assistant",
+                        "content": "yo",
+                        "model_name": "m",
+                        "reasoning": "pondering",
+                    },
+                ]
+            }
+        )
+        reasoning = next(
+            item for item in export["items"].values() if item["data"]["type"] == "reasoning"
+        )
+        del reasoning["data"]["summary"]
+        self.assertTrue(
+            any("summary must be an array" in p for p in k2o.validate_export(export))
+        )
+
 
 class CliTest(unittest.TestCase):
     def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
@@ -364,6 +499,27 @@ class CliTest(unittest.TestCase):
             code, _, err = self.run_cli([str(source)])
             self.assertEqual(code, 2)
             self.assertIn("not valid JSON", err)
+
+    def test_check_validates_existing_openrouter_export(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            export = convert(load(SAMPLE), rng=random.Random(1))
+            path = Path(tmp) / "chat.json"
+            path.write_text(json.dumps(export), encoding="utf-8")
+
+            code, _, err = self.run_cli([str(path), "--check"])
+            self.assertEqual(code, 0, err)
+
+            assistant = next(
+                m for m in export["messages"].values() if m["type"] == "assistant"
+            )
+            export["items"][assistant["items"][0]["id"]]["data"]["content"][0][
+                "annotations"
+            ] = [{"type": "url_citation", "url": "https://example.com"}]
+            path.write_text(json.dumps(export), encoding="utf-8")
+
+            code, _, err = self.run_cli([str(path), "--check"])
+            self.assertEqual(code, 1)
+            self.assertIn("url_citation.title", err)
 
 
 class HelperTest(unittest.TestCase):
