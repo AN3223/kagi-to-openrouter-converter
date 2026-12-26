@@ -14,21 +14,35 @@ Input ("Greeting Response" schema)::
 Output (OpenRouter ``orpg.3.0`` schema): a flat store of ``characters`` (one per
 model), ``messages`` (conversation tree) and ``items`` (message/reasoning
 payloads), plus the empty artifact collections OpenRouter always writes.
+
+Kagi model names are not OpenRouter ids, so each one is resolved against
+OpenRouter's public model catalog by default and the character gets the real
+``modelInfo``; a chat whose character points at a model OpenRouter does not know
+opens broken in the UI, so unresolved names fall back to ``openrouter/auto``
+(see ``--model-map``, ``--fallback-model`` and ``--no-resolve-models``).
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import random
+import re
 import string
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 TARGET_VERSION = "orpg.3.0"
 CONTEXT = "main-chat"
+CATALOG_URL = "https://openrouter.ai/api/v1/models"
+FALLBACK_MODEL_SLUG = "openrouter/auto"
+_VARIANT_SUFFIX = re.compile(r":[a-z0-9-]+$")
+_RESOLVE_RATIO = 0.9
 
 _ID_ALPHABET = string.ascii_letters + string.digits
 _ID_LENGTH = 20
@@ -242,6 +256,145 @@ def default_model_info(slug: str) -> dict[str, Any]:
     }
 
 
+def load_model_catalog(source: str | None = None) -> list[dict[str, Any]]:
+    """Load OpenRouter's model catalog from a file, stdin, or the public API."""
+    try:
+        if source == "-":
+            payload = json.load(sys.stdin)
+        elif source:
+            payload = json.loads(Path(source).read_text(encoding="utf-8"))
+        else:
+            with urllib.request.urlopen(CATALOG_URL, timeout=20) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        raise ConversionError(f"cannot download the model catalog: {exc}") from exc
+    except OSError as exc:
+        raise ConversionError(f"cannot read the model catalog: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConversionError(f"the model catalog is not valid JSON: {exc}") from exc
+    entries = payload.get("data") if isinstance(payload, Mapping) else payload
+    if not isinstance(entries, list):
+        raise ConversionError('model catalog must be a list or {"data": [...]}')
+    return [
+        entry
+        for entry in entries
+        if isinstance(entry, Mapping) and isinstance(entry.get("id"), str)
+    ]
+
+
+def _slug_key(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def resolve_model_slug(
+    name: str, catalog: Sequence[Mapping[str, Any]]
+) -> str | None:
+    """Return the OpenRouter model id for a Kagi model name, if it is unambiguous.
+
+    Kagi names such as ``deepseek-v4-1-flash`` differ from OpenRouter ids only in
+    punctuation, so comparison ignores punctuation and case. Variant ids
+    (``:batch``, ``:free``) are only used when nothing plainer matches, and a
+    near-tie between two models counts as unresolved rather than a guess.
+    """
+    key = _slug_key(name.rsplit("/", 1)[-1]) or _slug_key(name)
+    if not key:
+        return None
+
+    plain: dict[str, str] = {}
+    variants: dict[str, str] = {}
+    for entry in catalog:
+        model_id = entry["id"]
+        base = _VARIANT_SUFFIX.sub("", model_id)
+        target = plain if base == model_id else variants
+        for value in (
+            model_id,
+            model_id.rsplit("/", 1)[-1],
+            base,
+            base.rsplit("/", 1)[-1],
+            entry.get("name"),
+            entry.get("canonical_slug"),
+        ):
+            token = _slug_key(value)
+            if token:
+                target.setdefault(token, model_id)
+
+    for index in (plain, variants):
+        if key in index:
+            return index[key]
+
+    # Score plain ids only: every :batch/:tee variant of a model scores the same
+    # as the model itself, which would otherwise make every match look ambiguous.
+    scores: dict[str, float] = {}
+    for token, model_id in plain.items():
+        ratio = difflib.SequenceMatcher(None, key, token).ratio()
+        if ratio > scores.get(model_id, 0.0):
+            scores[model_id] = ratio
+    ranked = sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
+    if not ranked or ranked[0][1] < _RESOLVE_RATIO:
+        return None
+    if len(ranked) > 1 and ranked[1][1] > ranked[0][1] - 0.02:
+        return None
+    return ranked[0][0]
+
+
+def _epoch_to_timestamp(value: Any) -> str | None:
+    if not _is_number(value):
+        return None
+    return format_timestamp(datetime.fromtimestamp(value, timezone.utc))
+
+
+def model_info_from_catalog(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Turn a catalog entry into the ``modelInfo`` object an export stores."""
+    model_id = entry["id"]
+    author = model_id.split("/", 1)[0]
+    name = entry.get("name") if isinstance(entry.get("name"), str) else ""
+    architecture = (
+        entry.get("architecture")
+        if isinstance(entry.get("architecture"), Mapping)
+        else {}
+    )
+    supported = (
+        entry.get("supported_parameters")
+        if isinstance(entry.get("supported_parameters"), list)
+        else []
+    )
+    reasoning = (
+        entry.get("reasoning") if isinstance(entry.get("reasoning"), Mapping) else {}
+    )
+    info = default_model_info(model_id)
+    output_modalities = architecture.get("output_modalities")
+    if not isinstance(output_modalities, list) or not output_modalities:
+        output_modalities = info["output_modalities"]
+    input_modalities = architecture.get("input_modalities")
+    if not isinstance(input_modalities, list) or not input_modalities:
+        input_modalities = info["input_modalities"]
+    created = _epoch_to_timestamp(entry.get("created"))
+    info.update(
+        {
+            "name": name or info["name"],
+            "short_name": name.split(": ", 1)[-1] if name else info["short_name"],
+            "author": author,
+            "author_display_name": (
+                name.split(": ", 1)[0] if ": " in name else author
+            ),
+            "permaslug": entry.get("canonical_slug") or model_id,
+            "hf_slug": entry.get("hugging_face_id"),
+            "description": entry.get("description") or "",
+            "context_length": entry.get("context_length"),
+            "input_modalities": input_modalities,
+            "output_modalities": output_modalities,
+            "has_text_output": "text" in output_modalities,
+            "instruct_type": architecture.get("instruct_type"),
+            "default_parameters": entry.get("default_parameters") or {},
+            "knowledge_cutoff": entry.get("knowledge_cutoff"),
+            "supports_reasoning": bool(reasoning) or "reasoning" in supported,
+            "created_at": created,
+            "updated_at": created,
+        }
+    )
+    return info
+
+
 def _deep_merge(base: dict[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
     merged = dict(base)
     for key, value in override.items():
@@ -366,13 +519,22 @@ def convert_export(
     title: str | None = None,
     model_map: Mapping[str, str] | None = None,
     model_info: Mapping[str, Mapping[str, Any]] | None = None,
+    catalog: Sequence[Mapping[str, Any]] | None = None,
+    fallback_model: str | None = None,
+    keep_model_names: bool = False,
     rng: random.Random | None = None,
+    warn: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Convert a Kagi conversation export into an OpenRouter ``orpg.3.0`` export.
 
     ``model_map`` maps Kagi model names to OpenRouter slugs; ``model_info`` maps
     either a Kagi model name or an OpenRouter slug to partial ``modelInfo``
-    overrides. ``rng`` makes the generated ids reproducible.
+    overrides. ``catalog`` is OpenRouter's model list, used to resolve Kagi model
+    names to real ids and to fill ``modelInfo`` from real data; unresolved names
+    fall back to ``fallback_model`` unless ``keep_model_names`` is set, because a
+    chat whose character points at an unknown model breaks the OpenRouter UI.
+    ``rng`` makes the generated ids reproducible and ``warn`` receives messages
+    about models that could not be resolved.
     """
     if not isinstance(export, Mapping):
         raise ConversionError("Kagi export must be a JSON object")
@@ -389,31 +551,56 @@ def convert_export(
     fallback_timestamp = (
         parse_timestamp(export.get("exported_at")) or datetime.now(timezone.utc)
     )
-    fallback_model = conversation.get("model_name")
-    if not isinstance(fallback_model, str) or not fallback_model:
-        fallback_model = None
+    conversation_model = conversation.get("model_name")
+    if not isinstance(conversation_model, str) or not conversation_model:
+        conversation_model = None
 
-    prepared = _prepare_messages(raw_messages, fallback_timestamp, fallback_model)
+    prepared = _prepare_messages(raw_messages, fallback_timestamp, conversation_model)
     ids = _IdFactory(rng)
 
     characters: dict[str, dict[str, Any]] = {}
     character_ids: dict[str, str] = {}
     spans: dict[str, dict[str, Any]] = {}
 
-    for message in prepared:
-        if message["role"] != "assistant":
-            continue
-        slug = model_map.get(message["model_name"], message["model_name"])
-        if not slug:
+    entries = {entry["id"]: entry for entry in catalog or ()}
+
+    def resolve(message: Mapping[str, Any]) -> tuple[str, str]:
+        """Return the model name as written and the catalog id to store."""
+        mapped = model_map.get(message["model_name"], message["model_name"])
+        if not mapped:
             raise ConversionError(
                 "assistant message has no model name; set one or use "
                 "conversation.model_name"
             )
+        if not catalog:
+            return mapped, mapped
+        for candidate in (message["metrics"].get("model_version"), mapped):
+            if isinstance(candidate, str) and candidate:
+                found = resolve_model_slug(candidate, catalog)
+                if found:
+                    return mapped, found
+        if keep_model_names or "/" in mapped:
+            if warn:
+                warn(f"model {mapped!r} is not in the OpenRouter catalog")
+            return mapped, mapped
+        fallback = fallback_model or FALLBACK_MODEL_SLUG
+        if warn:
+            warn(
+                f"model {mapped!r} is not in the OpenRouter catalog; using "
+                f"{fallback!r} so the chat opens (map it with --model-map)"
+            )
+        return mapped, fallback
+
+    for message in prepared:
+        if message["role"] != "assistant":
+            continue
+        mapped, slug = resolve(message)
         message["slug"] = slug
         span = spans.setdefault(
             slug,
             {
                 "name": message["model_name"],
+                "mapped": mapped,
                 "first": message["timestamp"],
                 "last": message["timestamp"],
                 "reasoning": False,
@@ -426,7 +613,19 @@ def convert_export(
     for slug, span in spans.items():
         character_id = ids.new("char", span["first"])
         character_ids[slug] = character_id
-        overrides = model_info.get(slug) or model_info.get(span["name"]) or {}
+        keys = [slug]
+        if catalog:
+            # A version-specific snapshot resolves to e.g. "...-1214", but the
+            # user can only know the plain catalog id, so honour that key too.
+            keys.append(resolve_model_slug(span["mapped"], catalog))
+        keys.extend([span["mapped"], span["name"]])
+        overrides = next(
+            (dict(model_info[key]) for key in keys if key and key in model_info),
+            {},
+        )
+        entry = entries.get(slug)
+        if entry is not None:
+            overrides = _deep_merge(model_info_from_catalog(entry), overrides)
         characters[character_id] = _build_character(
             character_id,
             slug,
@@ -499,13 +698,15 @@ def convert_export(
                 "serverTools": {"webSearchEngine": "auto", "webFetchEngine": "auto"},
             }
             metadata.update(_native_metrics(message["metrics"]))
-            extras = {
-                key: message["metrics"][key]
-                for key in ("model_name", "model_version")
-                if key in message["metrics"]
-            }
-            if extras:
-                metadata["kagi"] = extras
+            # Provenance stays flat: metadata is rendered by the UI, so a nested
+            # object of unknown shape is the one thing worth avoiding.
+            for key, field in (
+                ("model_name", "kagiModelName"),
+                ("model_version", "kagiModelVersion"),
+            ):
+                value = message["metrics"].get(key)
+                if isinstance(value, str) and value:
+                    metadata[field] = value
             entry["isGenerating"] = False
             entry["metadata"] = metadata
 
@@ -862,6 +1063,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  kagi_to_openrouter.py export.json -o chat.json --seed 7\n"
             "  kagi_to_openrouter.py export.json --model-map models.json\n"
             "  kagi_to_openrouter.py --check 'OpenRouter Chat.json'\n"
+            "  kagi_to_openrouter.py export.json --model-catalog models.json\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -883,6 +1085,25 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="JSON object mapping model slugs (or Kagi model names) to partial "
         "OpenRouter modelInfo objects",
+    )
+    parser.add_argument(
+        "--model-catalog",
+        metavar="FILE",
+        help="JSON model list to resolve names against instead of downloading "
+        f"{CATALOG_URL}",
+    )
+    parser.add_argument(
+        "--no-resolve-models",
+        action="store_true",
+        help="keep Kagi model names as-is instead of resolving them against the "
+        "OpenRouter catalog",
+    )
+    parser.add_argument(
+        "--fallback-model",
+        metavar="SLUG",
+        default=FALLBACK_MODEL_SLUG,
+        help="model used when a Kagi name cannot be resolved (default: "
+        f"{FALLBACK_MODEL_SLUG}); ignored with --no-resolve-models",
     )
     parser.add_argument(
         "--seed",
@@ -933,12 +1154,25 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(model_info, dict):
             raise ConversionError("model info must be a JSON object")
 
+        catalog = None
+        if not args.no_resolve_models:
+            try:
+                catalog = load_model_catalog(args.model_catalog)
+            except ConversionError as exc:
+                if args.model_catalog:
+                    raise
+                print(f"warning: {exc}; keeping Kagi model names", file=sys.stderr)
+
         export = convert_export(
             source,
             title=args.title,
             model_map=model_map,
             model_info=model_info,
+            catalog=catalog,
+            fallback_model=args.fallback_model,
+            keep_model_names=args.no_resolve_models,
             rng=random.Random(args.seed) if args.seed is not None else None,
+            warn=lambda message: print(f"warning: {message}", file=sys.stderr),
         )
     except ConversionError as exc:
         print(f"error: {exc}", file=sys.stderr)

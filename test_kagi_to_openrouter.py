@@ -27,6 +27,56 @@ def convert(export: dict, **kwargs) -> dict:
     return k2o.convert_export(export, **kwargs)
 
 
+CATALOG = [
+    {
+        "id": "deepseek/deepseek-v4.1-flash",
+        "canonical_slug": "deepseek/deepseek-v4.1-flash-20260910",
+        "name": "DeepSeek: DeepSeek V4.1 Flash",
+        "description": "A flash model.",
+        "created": 1797250980,
+        "context_length": 1048576,
+        "hugging_face_id": "deepseek-ai/DeepSeek-V4.1-Flash",
+        "knowledge_cutoff": None,
+        "default_parameters": {},
+        "architecture": {
+            "input_modalities": ["text", "image"],
+            "output_modalities": ["text"],
+            "instruct_type": None,
+        },
+        "supported_parameters": ["temperature", "reasoning"],
+        "reasoning": {"default_enabled": True},
+    },
+    {
+        "id": "deepseek/deepseek-v4.1-flash-1214",
+        "canonical_slug": "deepseek/deepseek-v4.1-flash-20261214",
+        "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+        "created": 1797250980,
+        "context_length": 1048576,
+        "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+        "supported_parameters": ["temperature"],
+    },
+    {
+        "id": "deepseek/deepseek-v4.1-flash:batch",
+        "name": "DeepSeek: DeepSeek V4.1 Flash (batch)",
+        "created": 1797250980,
+        "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+        "supported_parameters": [],
+    },
+    {
+        "id": "openrouter/auto",
+        "canonical_slug": "openrouter/auto",
+        "name": "Auto Router",
+        "created": 1699401600,
+        "context_length": 2000000,
+        "architecture": {
+            "input_modalities": ["text", "image"],
+            "output_modalities": ["text"],
+        },
+        "supported_parameters": [],
+    },
+]
+
+
 def messages_in_order(export: dict) -> list[dict]:
     chain = [next(m for m in export["messages"].values() if "parentMessageId" not in m)]
     while True:
@@ -103,13 +153,12 @@ class ConvertSampleTest(unittest.TestCase):
         self.assertEqual(metadata["cost"], "0.000558")
         self.assertEqual(metadata["tokensPerSecond"], 12.43)
         self.assertEqual(metadata["duration"], 1168)
+        self.assertEqual(metadata["kagiModelName"], "deepseek-v4-1-flash")
         self.assertEqual(
-            metadata["kagi"],
-            {
-                "model_name": "deepseek-v4-1-flash",
-                "model_version": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
-            },
+            metadata["kagiModelVersion"],
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214",
         )
+        self.assertNotIn("kagi", metadata)
         self.assertEqual(metadata["requestedModel"], "deepseek-v4-1-flash")
         self.assertNotIn("metadata", chain[0])
 
@@ -367,7 +416,7 @@ class ConversionBehaviourTest(unittest.TestCase):
 
         chain = messages_in_order(export)
         self.assertEqual(chain[2]["metadata"]["requestedModel"], "deepseek/deepseek-v3.2")
-        self.assertEqual(chain[2]["metadata"]["kagi"]["model_name"], "kagi-fast")
+        self.assertEqual(chain[2]["metadata"]["kagiModelName"], "kagi-fast")
 
     def test_seeded_conversion_is_deterministic(self) -> None:
         first = convert(self.build_export(), rng=random.Random(7))
@@ -520,6 +569,106 @@ class CliTest(unittest.TestCase):
             code, _, err = self.run_cli([str(path), "--check"])
             self.assertEqual(code, 1)
             self.assertIn("url_citation.title", err)
+
+
+class ModelResolutionTest(unittest.TestCase):
+    def test_punctuation_only_difference_resolves(self) -> None:
+        self.assertEqual(
+            k2o.resolve_model_slug("deepseek-v4-1-flash", CATALOG),
+            "deepseek/deepseek-v4.1-flash",
+        )
+
+    def test_version_prefers_the_exact_snapshot(self) -> None:
+        self.assertEqual(
+            k2o.resolve_model_slug(
+                "accounts/fireworks/models/deepseek-v4p1-flash-1214", CATALOG
+            ),
+            "deepseek/deepseek-v4.1-flash-1214",
+        )
+
+    def test_variant_ids_are_not_preferred(self) -> None:
+        self.assertEqual(
+            k2o.resolve_model_slug("deepseek-v4.1-flash:batch", CATALOG),
+            "deepseek/deepseek-v4.1-flash:batch",
+        )
+
+    def test_unrelated_names_stay_unresolved(self) -> None:
+        self.assertIsNone(k2o.resolve_model_slug("kagi-fast", CATALOG))
+
+    def test_resolution_uses_model_version_first(self) -> None:
+        export = convert(
+            {
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "content": "hi",
+                        "model_name": "deepseek-v4-1-flash",
+                        "model_version": "accounts/fireworks/models/"
+                        "deepseek-v4p1-flash-1214",
+                    }
+                ]
+            },
+            catalog=CATALOG,
+        )
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["model"], "deepseek/deepseek-v4.1-flash-1214")
+
+    def test_character_model_info_comes_from_catalog(self) -> None:
+        export = convert(load(SAMPLE), catalog=CATALOG)
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["model"], "deepseek/deepseek-v4.1-flash-1214")
+        info = character["modelInfo"]
+        self.assertEqual(info["name"], "DeepSeek: DeepSeek V4.1 Flash 1214")
+        self.assertEqual(info["author"], "deepseek")
+        self.assertEqual(info["context_length"], 1048576)
+        self.assertEqual(info["input_modalities"], ["text"])
+        self.assertEqual(info["output_modalities"], ["text"])
+        self.assertEqual(
+            info["permaslug"], "deepseek/deepseek-v4.1-flash-20261214"
+        )
+        self.assertEqual(k2o.validate_export(export), [])
+
+    def test_unresolved_model_falls_back_to_a_real_slug(self) -> None:
+        warnings: list[str] = []
+        export = convert(
+            {"messages": [{"role": "assistant", "content": "x", "model_name": "kagi-fast"}]},
+            catalog=CATALOG,
+            warn=warnings.append,
+        )
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["model"], "openrouter/auto")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("kagi-fast", warnings[0])
+
+    def test_fallback_ignores_the_conversation_model_name(self) -> None:
+        export = convert(
+            {
+                "conversation": {"model_name": "kagi-fast"},
+                "messages": [{"role": "assistant", "content": "x"}],
+            },
+            catalog=CATALOG,
+        )
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["model"], "openrouter/auto")
+
+    def test_keep_model_names_disables_the_fallback(self) -> None:
+        export = convert(
+            {"messages": [{"role": "assistant", "content": "x", "model_name": "kagi-fast"}]},
+            catalog=CATALOG,
+            keep_model_names=True,
+        )
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["model"], "kagi-fast")
+
+    def test_model_info_overrides_win_over_the_catalog(self) -> None:
+        export = convert(
+            load(SAMPLE),
+            catalog=CATALOG,
+            model_info={"deepseek/deepseek-v4.1-flash": {"context_length": 4096}},
+        )
+        character = next(iter(export["characters"].values()))
+        self.assertEqual(character["modelInfo"]["context_length"], 4096)
+        self.assertEqual(character["modelInfo"]["author"], "deepseek")
 
 
 class HelperTest(unittest.TestCase):
