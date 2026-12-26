@@ -1,0 +1,390 @@
+"""Tests for the Kagi -> OpenRouter export converter."""
+
+from __future__ import annotations
+
+import io
+import json
+import random
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+
+import kagi_to_openrouter as k2o
+
+HERE = Path(__file__).resolve().parent
+SAMPLE = HERE / "Greeting Response.json"
+REFERENCE = HERE / "OpenRouter Chat Sat Dec 26 2026.json"
+
+
+def load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def convert(export: dict, **kwargs) -> dict:
+    kwargs.setdefault("rng", random.Random(1234))
+    return k2o.convert_export(export, **kwargs)
+
+
+def messages_in_order(export: dict) -> list[dict]:
+    chain = [next(m for m in export["messages"].values() if "parentMessageId" not in m)]
+    while True:
+        children = [
+            m
+            for m in export["messages"].values()
+            if m.get("parentMessageId") == chain[-1]["id"]
+        ]
+        if not children:
+            return chain
+        chain.append(children[0])
+
+
+def item_data(export: dict, message: dict) -> list[dict]:
+    return [export["items"][ref["id"]]["data"] for ref in message["items"]]
+
+
+class ConvertSampleTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.export = convert(load(SAMPLE))
+
+    def test_top_level_shape(self) -> None:
+        self.assertEqual(self.export["version"], "orpg.3.0")
+        self.assertEqual(self.export["title"], "Greeting Response")
+        self.assertEqual(
+            set(self.export),
+            {
+                "version",
+                "title",
+                "characters",
+                "messages",
+                "items",
+                "artifacts",
+                "artifactFiles",
+                "artifactVersions",
+                "artifactFileContents",
+            },
+        )
+        for key in ("artifacts", "artifactFiles", "artifactVersions", "artifactFileContents"):
+            self.assertEqual(self.export[key], {})
+
+    def test_validates(self) -> None:
+        self.assertEqual(k2o.validate_export(self.export), [])
+
+    def test_single_character_for_model(self) -> None:
+        self.assertEqual(len(self.export["characters"]), 1)
+        (character,) = self.export["characters"].values()
+        self.assertEqual(character["model"], "deepseek-v4-1-flash")
+        self.assertEqual(character["modelInfo"]["slug"], "deepseek-v4-1-flash")
+        self.assertFalse(character["reasoning"]["enabled"])
+        self.assertEqual(character["samplingParameters"], {})
+        self.assertFalse(character["isRemoved"])
+
+    def test_message_chain_and_content(self) -> None:
+        chain = messages_in_order(self.export)
+        self.assertEqual([m["type"] for m in chain], ["user", "assistant"])
+        self.assertEqual(chain[0]["characterId"], "USER")
+        self.assertIn(chain[1]["characterId"], self.export["characters"])
+
+        user_item = item_data(self.export, chain[0])[0]
+        self.assertEqual(user_item["role"], "user")
+        self.assertEqual(user_item["content"], [{"type": "input_text", "text": 'Respond "Hi"'}])
+
+        assistant_item = item_data(self.export, chain[1])[0]
+        self.assertEqual(assistant_item["role"], "assistant")
+        self.assertEqual(assistant_item["status"], "completed")
+        self.assertEqual(assistant_item["content"][0]["text"], "Hi")
+        self.assertEqual(assistant_item["content"][0]["annotations"], [])
+
+    def test_kagi_metrics_preserved(self) -> None:
+        chain = messages_in_order(self.export)
+        metadata = chain[1]["metadata"]
+        self.assertEqual(metadata["kagi"]["tokens"], 5516)
+        self.assertEqual(metadata["kagi"]["cost_usd"], 0.000558)
+        self.assertEqual(metadata["kagi"]["model_version"], "accounts/fireworks/models/deepseek-v4p1-flash-1214")
+        self.assertEqual(metadata["requestedModel"], "deepseek-v4-1-flash")
+        self.assertNotIn("metadata", chain[0])
+
+    def test_timestamps_use_openrouter_format(self) -> None:
+        for message in self.export["messages"].values():
+            self.assertRegex(message["createdAt"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        chain = messages_in_order(self.export)
+        self.assertEqual(chain[0]["createdAt"], "2026-12-26T20:08:18.739Z")
+
+    def test_ids_are_unique_and_referenced(self) -> None:
+        all_ids = (
+            list(self.export["characters"])
+            + list(self.export["messages"])
+            + list(self.export["items"])
+        )
+        self.assertEqual(len(all_ids), len(set(all_ids)))
+
+    def test_shape_matches_reference_export(self) -> None:
+        reference = load(REFERENCE)
+        self.assertEqual(set(self.export), set(reference))
+
+        (character,) = self.export["characters"].values()
+        ref_character = next(iter(reference["characters"].values()))
+        self.assertEqual(set(character), set(ref_character))
+        self.assertEqual(set(character["modelInfo"]), set(ref_character["modelInfo"]))
+
+        for message in self.export["messages"].values():
+            ref_type = message["type"]
+            ref_message = next(
+                m for m in reference["messages"].values() if m["type"] == ref_type
+            )
+            self.assertEqual(set(message), set(ref_message), ref_type)
+
+        for item in self.export["items"].values():
+            candidates = [
+                i
+                for i in reference["items"].values()
+                if i["data"].get("role") == item["data"].get("role")
+                and ("id" in i["data"]) == ("id" in item["data"])
+            ]
+            self.assertTrue(candidates)
+            ref_item = candidates[0]
+            self.assertEqual(set(item), set(ref_item))
+            self.assertEqual(set(item["data"]), set(ref_item["data"]))
+
+
+class ConversionBehaviourTest(unittest.TestCase):
+    def build_export(self) -> dict:
+        return {
+            "version": 1,
+            "exported_at": "2026-01-01T00:00:00.000Z",
+            "conversation": {"title": "Multi model", "model_name": "kagi-fast"},
+            "messages": [
+                {"role": "system", "content": "You are helpful."},
+                {"role": "user", "content": [{"type": "text", "text": "Hello"}, {"type": "text", "text": "there"}]},
+                {
+                    "role": "assistant",
+                    "content": "Hi there",
+                    "model_name": "kagi-fast",
+                    "reasoning": "Thinking about greetings",
+                    "references": [
+                        {"title": "Example", "url": "https://example.com"},
+                        "https://kagi.com",
+                        {"title": "no url"},
+                    ],
+                    "tokens": 12,
+                    "created_at": "2026-01-01T00:00:02.000000",
+                },
+                {"role": "user", "content": "And again", "created_at": "2026-01-01T00:00:03Z"},
+                {
+                    "role": "assistant",
+                    "content": "Sure",
+                    "model_name": "kagi-slow",
+                    "created_at": "2026-01-01T00:00:04.500000+01:00",
+                },
+            ],
+        }
+
+    def test_multi_model_and_turns(self) -> None:
+        export = convert(self.build_export())
+        self.assertEqual(k2o.validate_export(export), [])
+        self.assertEqual(len(export["characters"]), 2)
+        models = sorted(c["model"] for c in export["characters"].values())
+        self.assertEqual(models, ["kagi-fast", "kagi-slow"])
+
+        chain = messages_in_order(export)
+        self.assertEqual(len(chain), 5)
+        self.assertEqual(
+            [m["type"] for m in chain],
+            ["user", "user", "assistant", "user", "assistant"],
+        )
+        for parent, child in zip(chain, chain[1:]):
+            self.assertEqual(child["parentMessageId"], parent["id"])
+
+    def test_reasoning_item_and_annotations(self) -> None:
+        export = convert(self.build_export())
+        chain = messages_in_order(export)
+        assistant = chain[2]
+
+        reasoning_items = [
+            item
+            for item in export["items"].values()
+            if item["data"]["type"] == "reasoning"
+        ]
+        self.assertEqual(len(reasoning_items), 1)
+        self.assertEqual(reasoning_items[0]["messageId"], assistant["id"])
+        self.assertEqual(
+            reasoning_items[0]["data"]["summary"],
+            [{"type": "summary_text", "text": "Thinking about greetings"}],
+        )
+        self.assertNotIn(
+            reasoning_items[0]["id"], [ref["id"] for ref in assistant["items"]]
+        )
+
+        annotations = item_data(export, assistant)[0]["content"][0]["annotations"]
+        self.assertEqual(
+            annotations,
+            [
+                {"type": "url_citation", "url": "https://example.com", "title": "Example"},
+                {"type": "url_citation", "url": "https://kagi.com"},
+            ],
+        )
+
+        fast_character = next(
+            c for c in export["characters"].values() if c["model"] == "kagi-fast"
+        )
+        self.assertTrue(fast_character["reasoning"]["enabled"])
+
+    def test_content_parts_are_joined(self) -> None:
+        export = convert(self.build_export())
+        chain = messages_in_order(export)
+        self.assertEqual(
+            item_data(export, chain[1])[0]["content"],
+            [{"type": "input_text", "text": "Hello\nthere"}],
+        )
+
+    def test_naive_timestamps_are_utc(self) -> None:
+        export = convert(self.build_export())
+        chain = messages_in_order(export)
+        self.assertEqual(chain[2]["createdAt"], "2026-01-01T00:00:02.000Z")
+        self.assertEqual(chain[4]["createdAt"], "2025-12-31T23:00:04.500Z")
+
+    def test_falls_back_to_conversation_model(self) -> None:
+        export = convert(
+            {
+                "conversation": {"model_name": "fallback-model"},
+                "messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}],
+            }
+        )
+        (character,) = export["characters"].values()
+        self.assertEqual(character["model"], "fallback-model")
+        self.assertEqual(export["title"], "Kagi conversation")
+
+    def test_model_map_and_model_info_overrides(self) -> None:
+        export = convert(
+            self.build_export(),
+            title="Custom title",
+            model_map={"kagi-fast": "deepseek/deepseek-v3.2"},
+            model_info={
+                "deepseek/deepseek-v3.2": {
+                    "name": "DeepSeek: DeepSeek V3.2",
+                    "context_length": 163840,
+                    "default_parameters": {"temperature": 1, "top_p": 0.95, "top_k": None},
+                },
+                "kagi-slow": {"context_length": 32000},
+            },
+        )
+        self.assertEqual(export["title"], "Custom title")
+        characters = {c["model"]: c for c in export["characters"].values()}
+        self.assertEqual(
+            set(characters), {"deepseek/deepseek-v3.2", "kagi-slow"}
+        )
+        fast = characters["deepseek/deepseek-v3.2"]
+        self.assertEqual(fast["modelInfo"]["name"], "DeepSeek: DeepSeek V3.2")
+        self.assertEqual(fast["modelInfo"]["context_length"], 163840)
+        self.assertEqual(fast["samplingParameters"], {"temperature": 1, "top_p": 0.95})
+        self.assertEqual(characters["kagi-slow"]["samplingParameters"], {})
+        self.assertEqual(characters["kagi-slow"]["modelInfo"]["context_length"], 32000)
+
+        chain = messages_in_order(export)
+        self.assertEqual(chain[2]["metadata"]["requestedModel"], "deepseek/deepseek-v3.2")
+        self.assertEqual(chain[2]["metadata"]["kagi"]["model_name"], "kagi-fast")
+
+    def test_seeded_conversion_is_deterministic(self) -> None:
+        first = convert(self.build_export(), rng=random.Random(7))
+        second = convert(self.build_export(), rng=random.Random(7))
+        third = convert(self.build_export(), rng=random.Random(8))
+        self.assertEqual(first, second)
+        self.assertNotEqual(list(first["messages"]), list(third["messages"]))
+
+    def test_rejects_invalid_exports(self) -> None:
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_export([])
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_export({"messages": []})
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_export({"messages": [{"content": "no role"}]})
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_export({"messages": [{"role": "user", "content": 42}]})
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_export({"messages": [{"role": "assistant", "content": "hi"}]})
+
+
+class ValidationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.export = convert(load(SAMPLE))
+
+    def test_detects_unknown_character(self) -> None:
+        message = next(m for m in self.export["messages"].values() if m["type"] == "assistant")
+        message["characterId"] = "char-missing"
+        self.assertTrue(any("unknown characterId" in p for p in k2o.validate_export(self.export)))
+
+    def test_detects_unknown_parent_and_item(self) -> None:
+        message = next(m for m in self.export["messages"].values() if m["type"] == "user")
+        message["parentMessageId"] = "msg-missing"
+        message["items"][0]["id"] = "item-missing"
+        problems = k2o.validate_export(self.export)
+        self.assertTrue(any("unknown parentMessageId" in p for p in problems))
+        self.assertTrue(any("unknown item" in p for p in problems))
+
+    def test_detects_bad_version(self) -> None:
+        self.export["version"] = "orpg.2.0"
+        self.assertTrue(any("version" in p for p in k2o.validate_export(self.export)))
+
+
+class CliTest(unittest.TestCase):
+    def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = k2o.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_writes_default_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "Greeting Response.json"
+            source.write_text(SAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+            code, _, err = self.run_cli([str(source), "--check", "--seed", "3"])
+            self.assertEqual(code, 0, err)
+            target = Path(tmp) / "Greeting Response-openrouter.json"
+            self.assertTrue(target.exists())
+            self.assertEqual(load(target)["version"], "orpg.3.0")
+
+    def test_stdout_output(self) -> None:
+        code, out, _ = self.run_cli([str(SAMPLE), "-o", "-", "--seed", "3"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["title"], "Greeting Response")
+
+    def test_reports_invalid_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "bad.json"
+            source.write_text("{}", encoding="utf-8")
+            code, _, err = self.run_cli([str(source)])
+            self.assertEqual(code, 2)
+            self.assertIn("messages", err)
+
+    def test_reports_bad_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "broken.json"
+            source.write_text("{not json", encoding="utf-8")
+            code, _, err = self.run_cli([str(source)])
+            self.assertEqual(code, 2)
+            self.assertIn("not valid JSON", err)
+
+
+class HelperTest(unittest.TestCase):
+    def test_parse_timestamp(self) -> None:
+        self.assertEqual(
+            k2o.parse_timestamp("2026-01-01T00:00:00Z"),
+            datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            k2o.parse_timestamp("2026-01-01T01:00:00+01:00"),
+            datetime(2026, 1, 1, tzinfo=timezone.utc),
+        )
+        self.assertIsNone(k2o.parse_timestamp("not a date"))
+        self.assertIsNone(k2o.parse_timestamp(None))
+
+    def test_format_timestamp(self) -> None:
+        self.assertEqual(
+            k2o.format_timestamp(datetime(2026, 1, 1, 0, 0, 0, 123456, tzinfo=timezone.utc)),
+            "2026-01-01T00:00:00.123Z",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
