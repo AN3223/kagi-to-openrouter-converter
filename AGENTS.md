@@ -15,9 +15,11 @@ OpenRouter chat exports (`orpg.3.0`).
 ## Commands
 
 ```bash
-python -m unittest test_kagi_to_openrouter -v          # run tests
+python -m unittest test_kagi_to_openrouter -v          # run tests (offline)
 python kagi_to_openrouter.py 'Greeting Response.json'  # write <stem>-openrouter.json
 python kagi_to_openrouter.py in.json -o - --seed 1     # deterministic ids, stdout
+python kagi_to_openrouter.py in.json --model-catalog models.json  # offline resolution
+python kagi_to_openrouter.py --check 'OpenRouter Chat.json'       # validate a file
 ```
 
 ## Format notes
@@ -34,11 +36,16 @@ python kagi_to_openrouter.py in.json -o - --seed 1     # deterministic ids, stdo
 - `url_citation` annotations require `title`, `start_index` and `end_index`; Kagi
   references carry no offsets, so they are anchored to the whole message text.
 - Usage numbers use OpenRouter's own metadata fields (`tokensCount`, `cost` as a
-  string, `tokensPerSecond`, `duration`); Kagi-only provenance goes under
-  `metadata.kagi`.
-- Kagi model names are not OpenRouter slugs, so mapping is explicit
-  (`--model-map`) and `modelInfo` metadata comes from `--model-info`; otherwise a
-  skeleton with empty values is emitted.
+  string, `tokensPerSecond`, `duration`); Kagi provenance is flat strings
+  (`kagiModelName`, `kagiModelVersion`) so the UI never meets an unknown nested
+  object in `metadata`.
+- Kagi model names are not OpenRouter slugs. Names are resolved against
+  `https://openrouter.ai/api/v1/models` by default (punctuation-insensitive, exact
+  or near-exact only, version-specific snapshots preferred) and the character's
+  `modelInfo` is filled from the catalog. Unresolved names fall back to
+  `openrouter/auto`, because a character pointing at an unknown model opens the
+  chat broken; `--no-resolve-models` keeps the raw names, `--model-map` and
+  `--model-info` still override everything.
 - `validate_export` mirrors the schema OpenRouter parses uploads with: one
   invalid entry (for example a citation without offsets) rejects the whole file,
   so `--check` runs those rules before an upload.
