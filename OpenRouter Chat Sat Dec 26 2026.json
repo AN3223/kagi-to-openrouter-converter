@@ -1,0 +1,1412 @@
+{
+  "version": "orpg.3.0",
+  "title": "Just say \"Hi\" please",
+  "characters": {
+    "char-1798315765-Ag0A4Fkuvv65SmKUmqog": {
+      "id": "char-1798315765-Ag0A4Fkuvv65SmKUmqog",
+      "model": "deepseek/deepseek-v3.2",
+      "modelInfo": {
+        "slug": "deepseek/deepseek-v3.2",
+        "hf_slug": "deepseek-ai/DeepSeek-V3.2",
+        "updated_at": "2026-03-03T14:24:05.821Z",
+        "created_at": "2025-12-01T13:10:42.818Z",
+        "hf_updated_at": null,
+        "name": "DeepSeek: DeepSeek V3.2",
+        "short_name": "DeepSeek V3.2",
+        "author": "deepseek",
+        "author_display_name": "DeepSeek",
+        "author_icon_uri": null,
+        "description": "DeepSeek-V3.2 is a large language model designed to harmonize high computational efficiency with strong reasoning and agentic tool-use performance. It introduces DeepSeek Sparse Attention (DSA), a fine-grained sparse attention mechanism that reduces training and inference cost while preserving quality in long-context scenarios. A scalable reinforcement learning post-training framework further improves reasoning, with reported performance in the GPT-5 class, and the model has demonstrated gold-medal results on the 2025 IMO and IOI. V3.2 also uses a large-scale agentic task synthesis pipeline to better integrate reasoning into tool-use settings, boosting compliance and generalization in interactive environments.\n\nUsers can control the reasoning behaviour with the `reasoning` `enabled` boolean. [Learn more in our docs](https://openrouter.ai/docs/use-cases/reasoning-tokens#enable-reasoning-with-default-config)",
+        "model_version_group_id": null,
+        "context_length": 163840,
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "has_text_output": true,
+        "group": "DeepSeek",
+        "instruct_type": null,
+        "default_system": null,
+        "default_stops": [],
+        "hidden": false,
+        "router": null,
+        "warning_message": "",
+        "promotion_message": "",
+        "routing_error_message": "",
+        "required_attestation_types": [],
+        "is_private": false,
+        "permaslug": "deepseek/deepseek-v3.2-20251201",
+        "supports_reasoning": true,
+        "reasoning_config": {
+          "start_token": "<think>",
+          "end_token": "</think>",
+          "system_prompt": null,
+          "default_reasoning_enabled": false
+        },
+        "features": {
+          "reasoning_config": {
+            "start_token": "<think>",
+            "end_token": "</think>",
+            "system_prompt": null,
+            "default_reasoning_enabled": false
+          },
+          "chat_template_config": {}
+        },
+        "default_parameters": {
+          "temperature": 1,
+          "top_p": 0.95,
+          "top_k": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "repetition_penalty": null
+        },
+        "default_order": [],
+        "quick_start_example_type": "reasoning",
+        "previews_by_modality": {},
+        "preview_thumbnail_url": null,
+        "preview_audio": null,
+        "author_flagship_modalities": [],
+        "is_trainable_text": true,
+        "is_trainable_image": null,
+        "knowledge_cutoff": null,
+        "limit_rpm": null,
+        "limit_rpd": null,
+        "endpoint": {
+          "id": "b39a588a-b338-43ba-b046-226b9e24afa8",
+          "name": "SiliconFlow | deepseek/deepseek-v3.2-20251201",
+          "context_length": 163840,
+          "model": {
+            "slug": "deepseek/deepseek-v3.2",
+            "hf_slug": "deepseek-ai/DeepSeek-V3.2",
+            "updated_at": "2026-03-03T14:24:05.821681+00:00",
+            "created_at": "2025-12-01T13:10:42.818885+00:00",
+            "hf_updated_at": null,
+            "name": "DeepSeek: DeepSeek V3.2",
+            "short_name": "DeepSeek V3.2",
+            "author": "deepseek",
+            "author_display_name": "DeepSeek",
+            "author_icon_uri": null,
+            "description": "DeepSeek-V3.2 is a large language model designed to harmonize high computational efficiency with strong reasoning and agentic tool-use performance. It introduces DeepSeek Sparse Attention (DSA), a fine-grained sparse attention mechanism that reduces training and inference cost while preserving quality in long-context scenarios. A scalable reinforcement learning post-training framework further improves reasoning, with reported performance in the GPT-5 class, and the model has demonstrated gold-medal results on the 2025 IMO and IOI. V3.2 also uses a large-scale agentic task synthesis pipeline to better integrate reasoning into tool-use settings, boosting compliance and generalization in interactive environments.\n\nUsers can control the reasoning behaviour with the `reasoning` `enabled` boolean. [Learn more in our docs](https://openrouter.ai/docs/use-cases/reasoning-tokens#enable-reasoning-with-default-config)",
+            "model_version_group_id": null,
+            "context_length": 131072,
+            "input_modalities": [
+              "text"
+            ],
+            "output_modalities": [
+              "text"
+            ],
+            "has_text_output": true,
+            "group": "DeepSeek",
+            "instruct_type": null,
+            "default_system": null,
+            "default_stops": [],
+            "hidden": false,
+            "router": null,
+            "warning_message": "",
+            "promotion_message": "",
+            "routing_error_message": "",
+            "required_attestation_types": [],
+            "is_private": false,
+            "permaslug": "deepseek/deepseek-v3.2-20251201",
+            "supports_reasoning": true,
+            "reasoning_config": {
+              "start_token": "<think>",
+              "end_token": "</think>",
+              "system_prompt": null,
+              "default_reasoning_enabled": false
+            },
+            "features": {
+              "reasoning_config": {
+                "start_token": "<think>",
+                "end_token": "</think>",
+                "system_prompt": null,
+                "default_reasoning_enabled": false
+              },
+              "chat_template_config": {}
+            },
+            "default_parameters": {
+              "temperature": 1,
+              "top_p": 0.95,
+              "top_k": null,
+              "frequency_penalty": null,
+              "presence_penalty": null,
+              "repetition_penalty": null
+            },
+            "default_order": [],
+            "quick_start_example_type": "reasoning",
+            "previews_by_modality": {},
+            "preview_thumbnail_url": null,
+            "preview_audio": null,
+            "author_flagship_modalities": [],
+            "is_trainable_text": true,
+            "is_trainable_image": null,
+            "knowledge_cutoff": null,
+            "limit_rpm": null,
+            "limit_rpd": null
+          },
+          "model_variant_slug": "deepseek/deepseek-v3.2",
+          "model_variant_permaslug": "deepseek/deepseek-v3.2-20251201",
+          "adapter_name": "SiliconFlowAdapter",
+          "provider_name": "SiliconFlow",
+          "provider_info": {
+            "name": "SiliconFlow",
+            "displayName": "SiliconFlow",
+            "slug": "siliconflow",
+            "baseUrl": "https://api.siliconflow.com/v1",
+            "dataPolicy": {
+              "training": false,
+              "trainingOpenRouter": false,
+              "retainsPrompts": true,
+              "canPublish": false,
+              "safetyRetention": false,
+              "verifiedZdr": false,
+              "hasRecordedPolicy": true,
+              "termsOfServiceURL": "https://docs.siliconflow.com/en/legals/terms-of-service",
+              "privacyPolicyURL": "https://docs.siliconflow.com/en/legals/privacy-policy",
+              "requiresUserIDs": false
+            },
+            "headquarters": "SG",
+            "datacenters": [
+              "US"
+            ],
+            "hasChatCompletions": true,
+            "hasCompletions": false,
+            "isAbortable": false,
+            "moderationRequired": false,
+            "requiredAttestationTypes": [],
+            "adapterName": "SiliconFlowAdapter",
+            "statusPageUrl": null,
+            "byokEnabled": true,
+            "isByokOnly": false,
+            "isPrivate": false,
+            "isProvisional": true,
+            "icon": {
+              "kind": "registry",
+              "treatment": "color",
+              "url": "/images/icons/brands/siliconflow.svg?v=33111de7",
+              "monoUrl": "/images/icons/brands/siliconflow-mono.svg?v=53a022ea"
+            },
+            "sendClientIp": false,
+            "pricingStrategy": "openai_chat_completions"
+          },
+          "provider_permaslug": "siliconflow",
+          "provider_display_name": "SiliconFlow",
+          "provider_slug": "siliconflow/fp8",
+          "derived_service_tier": null,
+          "provider_model_id": "deepseek-ai/DeepSeek-V3.2",
+          "quantization": "fp8",
+          "variant": "standard",
+          "is_free": false,
+          "can_abort": false,
+          "max_prompt_tokens": null,
+          "max_completion_tokens": 163840,
+          "max_tokens_per_image": null,
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "temperature",
+            "top_p",
+            "top_k",
+            "frequency_penalty",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "max_tokens"
+          ],
+          "excluded_parameters": [],
+          "is_byok": false,
+          "moderation_required": false,
+          "data_policy": {
+            "training": false,
+            "trainingOpenRouter": false,
+            "retainsPrompts": true,
+            "canPublish": false,
+            "safetyRetention": false,
+            "verifiedZdr": false,
+            "termsOfServiceURL": "https://docs.siliconflow.com/en/legals/terms-of-service",
+            "privacyPolicyURL": "https://docs.siliconflow.com/en/legals/privacy-policy"
+          },
+          "pricing": {
+            "prompt": "0.000000259",
+            "completion": "0.0000008",
+            "input_cache_read": "0.00000014",
+            "discount": 0,
+            "display_pricing": [
+              {
+                "kind": "token",
+                "sku_label": "Input Price",
+                "price": "0.000000259",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Output Price",
+                "price": "0.0000008",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Cache Read",
+                "price": "0.00000014",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              }
+            ]
+          },
+          "server_tool_costs_discount_exempt": true,
+          "display_pricing": [
+            {
+              "kind": "token",
+              "sku_label": "Input Price",
+              "price": "0.000000259",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Output Price",
+              "price": "0.0000008",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Cache Read",
+              "price": "0.00000014",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            }
+          ],
+          "is_pricing_unresolved": false,
+          "is_hidden": false,
+          "is_private": false,
+          "is_byok_only": false,
+          "is_provisional": true,
+          "is_deranked": false,
+          "is_disabled": false,
+          "is_hipaa_eligible": false,
+          "supports_tool_parameters": true,
+          "supports_reasoning": true,
+          "supports_multipart": true,
+          "limit_rpm": null,
+          "limit_rpd": null,
+          "has_completions": false,
+          "has_chat_completions": true,
+          "features": {
+            "reasoning_return_mechanism": "reasoning-content",
+            "supports_tool_choice": {
+              "literal_none": true,
+              "literal_auto": true,
+              "literal_required": true,
+              "type_function": true
+            }
+          },
+          "supported_video_parameters": null,
+          "supported_image_parameters": null,
+          "supported_stt_parameters": null,
+          "supported_tts_output_parameters": null,
+          "supported_parameter_descriptors": null,
+          "provider_region": null,
+          "declared_region": null,
+          "deprecation_date": null,
+          "discount_to_user": 0,
+          "allowed_passthrough_parameters": [],
+          "required_attestation_types": [],
+          "created_at": "2025-12-04T14:08:11.557Z",
+          "status": 0
+        },
+        "display_required_attestation_types": [],
+        "variant_deprecation_date": null,
+        "request_paths": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      "description": "",
+      "includeDefaultSystemPrompt": true,
+      "isStreaming": true,
+      "samplingParameters": {
+        "temperature": 1,
+        "top_p": 0.95
+      },
+      "isDisabled": false,
+      "isRemoved": true,
+      "createdAt": "2026-12-26T20:09:25.293Z",
+      "updatedAt": "2026-12-26T20:09:47.580Z",
+      "reasoning": {
+        "enabled": true
+      },
+      "plugins": []
+    },
+    "char-1798315765-78WGHuPwUouZ5WYU8vwK": {
+      "id": "char-1798315765-78WGHuPwUouZ5WYU8vwK",
+      "model": "~google/gemini-flash-latest",
+      "modelInfo": {
+        "slug": "~google/gemini-flash-latest",
+        "hf_slug": null,
+        "updated_at": "2026-09-12T09:14:11.538Z",
+        "created_at": "2026-04-27T19:33:18.348Z",
+        "hf_updated_at": null,
+        "name": "Google: Gemini Flash Latest",
+        "short_name": "Gemini Flash Latest",
+        "author": "google",
+        "author_display_name": "Google",
+        "author_icon_uri": null,
+        "description": "This model always redirects to the latest model in the Gemini Flash family.",
+        "model_version_group_id": "53bf98ea-c68f-471f-95cd-a59b3a9881bb",
+        "context_length": 1048576,
+        "input_modalities": [
+          "audio",
+          "file",
+          "image",
+          "text",
+          "video"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "has_text_output": true,
+        "group": "Router",
+        "instruct_type": null,
+        "default_system": null,
+        "default_stops": [],
+        "hidden": false,
+        "router": null,
+        "warning_message": null,
+        "promotion_message": null,
+        "routing_error_message": null,
+        "required_attestation_types": [],
+        "is_private": false,
+        "permaslug": "~google/gemini-flash-latest",
+        "supports_reasoning": true,
+        "reasoning_config": {
+          "start_token": null,
+          "end_token": null,
+          "is_mandatory_reasoning": true,
+          "supports_reasoning_effort": true,
+          "supported_reasoning_efforts": [
+            "xhigh",
+            "high",
+            "medium",
+            "low",
+            "minimal"
+          ]
+        },
+        "features": {
+          "reasoning_config": {
+            "start_token": null,
+            "end_token": null,
+            "is_mandatory_reasoning": true,
+            "supports_reasoning_effort": true,
+            "supported_reasoning_efforts": [
+              "xhigh",
+              "high",
+              "medium",
+              "low",
+              "minimal"
+            ]
+          },
+          "chat_template_config": {}
+        },
+        "default_parameters": {
+          "temperature": null,
+          "top_p": null,
+          "top_k": null,
+          "frequency_penalty": null,
+          "presence_penalty": null,
+          "repetition_penalty": null
+        },
+        "default_order": [
+          "google-vertex",
+          "google-ai-studio"
+        ],
+        "quick_start_example_type": "reasoning",
+        "previews_by_modality": {},
+        "preview_thumbnail_url": null,
+        "preview_audio": null,
+        "author_flagship_modalities": [],
+        "is_trainable_text": null,
+        "is_trainable_image": null,
+        "knowledge_cutoff": null,
+        "limit_rpm": null,
+        "limit_rpd": null,
+        "endpoint": {
+          "id": "tilde-latest-~google/gemini-flash-latest",
+          "name": "Google | google/gemini-helium-20261218",
+          "context_length": 1048576,
+          "model": {
+            "slug": "~google/gemini-flash-latest",
+            "hf_slug": null,
+            "updated_at": "2026-09-12T09:14:11.538Z",
+            "created_at": "2026-04-27T19:33:18.348Z",
+            "hf_updated_at": null,
+            "name": "Google: Gemini Flash Latest",
+            "short_name": "Gemini Flash Latest",
+            "author": "google",
+            "author_display_name": "Google",
+            "author_icon_uri": null,
+            "description": "This model always redirects to the latest model in the Gemini Flash family.",
+            "model_version_group_id": "53bf98ea-c68f-471f-95cd-a59b3a9881bb",
+            "context_length": 1048576,
+            "input_modalities": [
+              "audio",
+              "file",
+              "image",
+              "text",
+              "video"
+            ],
+            "output_modalities": [
+              "text"
+            ],
+            "has_text_output": true,
+            "group": "Router",
+            "instruct_type": null,
+            "default_system": null,
+            "default_stops": [],
+            "hidden": false,
+            "router": null,
+            "warning_message": null,
+            "promotion_message": null,
+            "routing_error_message": null,
+            "required_attestation_types": [],
+            "is_private": false,
+            "permaslug": "~google/gemini-flash-latest",
+            "supports_reasoning": true,
+            "reasoning_config": {
+              "start_token": null,
+              "end_token": null,
+              "is_mandatory_reasoning": true,
+              "supports_reasoning_effort": true,
+              "supported_reasoning_efforts": [
+                "xhigh",
+                "high",
+                "medium",
+                "low",
+                "minimal"
+              ]
+            },
+            "features": {
+              "reasoning_config": {
+                "start_token": null,
+                "end_token": null,
+                "is_mandatory_reasoning": true,
+                "supports_reasoning_effort": true,
+                "supported_reasoning_efforts": [
+                  "xhigh",
+                  "high",
+                  "medium",
+                  "low",
+                  "minimal"
+                ]
+              },
+              "chat_template_config": {}
+            },
+            "default_parameters": {
+              "temperature": null,
+              "top_p": null,
+              "top_k": null,
+              "frequency_penalty": null,
+              "presence_penalty": null,
+              "repetition_penalty": null
+            },
+            "default_order": [
+              "google-vertex",
+              "google-ai-studio"
+            ],
+            "quick_start_example_type": "reasoning",
+            "previews_by_modality": {},
+            "preview_thumbnail_url": null,
+            "preview_audio": null,
+            "author_flagship_modalities": [],
+            "is_trainable_text": null,
+            "is_trainable_image": null,
+            "knowledge_cutoff": null,
+            "limit_rpm": null,
+            "limit_rpd": null
+          },
+          "model_variant_slug": "~google/gemini-flash-latest",
+          "model_variant_permaslug": "~google/gemini-flash-latest",
+          "adapter_name": "GoogleVertexGeminiAdapter",
+          "provider_name": "Google",
+          "provider_info": {
+            "name": "Google",
+            "displayName": "Google Vertex",
+            "slug": "google-vertex",
+            "baseUrl": "not_used",
+            "dataPolicy": {
+              "training": false,
+              "trainingOpenRouter": false,
+              "retainsPrompts": false,
+              "canPublish": false,
+              "safetyRetention": false,
+              "verifiedZdr": true,
+              "hasRecordedPolicy": true,
+              "termsOfServiceURL": "https://cloud.google.com/terms/",
+              "privacyPolicyURL": "https://cloud.google.com/terms/cloud-privacy-notice",
+              "requiresUserIDs": true
+            },
+            "headquarters": "US",
+            "hasChatCompletions": true,
+            "hasCompletions": false,
+            "isAbortable": false,
+            "moderationRequired": false,
+            "requiredAttestationTypes": [],
+            "adapterName": "GoogleVertexGeminiAdapter",
+            "statusPageUrl": "https://status.cloud.google.com/products/sdXM79fz1FS6ekNpu37K/history",
+            "byokEnabled": true,
+            "isByokOnly": false,
+            "isPrivate": false,
+            "isProvisional": false,
+            "icon": {
+              "kind": "registry",
+              "treatment": "color",
+              "url": "/images/icons/brands/google-vertex.svg?v=6d7a5327",
+              "monoUrl": "/images/icons/brands/google-vertex-mono.svg?v=b8d73631"
+            },
+            "sendClientIp": false,
+            "pricingStrategy": "gemini"
+          },
+          "provider_permaslug": "google-vertex",
+          "provider_display_name": "Google Vertex",
+          "provider_slug": "google-vertex/global",
+          "derived_service_tier": null,
+          "provider_model_id": "gemini-helium",
+          "quantization": "unknown",
+          "variant": "standard",
+          "is_free": false,
+          "can_abort": false,
+          "max_prompt_tokens": null,
+          "max_completion_tokens": 65536,
+          "max_tokens_per_image": null,
+          "supported_parameters": [
+            "reasoning",
+            "include_reasoning",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "seed",
+            "response_format",
+            "tools",
+            "tool_choice",
+            "structured_outputs",
+            "stop"
+          ],
+          "excluded_parameters": [],
+          "is_byok": false,
+          "moderation_required": false,
+          "data_policy": {
+            "training": false,
+            "trainingOpenRouter": false,
+            "retainsPrompts": false,
+            "canPublish": false,
+            "safetyRetention": true,
+            "verifiedZdr": true,
+            "termsOfServiceURL": "https://cloud.google.com/terms/",
+            "privacyPolicyURL": "https://cloud.google.com/terms/cloud-privacy-notice",
+            "requiresUserIDs": true
+          },
+          "pricing": {
+            "prompt": "0.0000015",
+            "completion": "0.0000075",
+            "image": "0.0000015",
+            "audio": "0.0000015",
+            "input_audio_cache": "0.000000075",
+            "input_cache_read": "0.000000075",
+            "web_search": "0.014",
+            "internal_reasoning": "0.0000075",
+            "discount": 0,
+            "display_pricing": [
+              {
+                "kind": "token",
+                "sku_label": "Input Price",
+                "price": "0.0000015",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Output Price",
+                "price": "0.0000075",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Cache Read",
+                "price": "0.000000075",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Image Input",
+                "price": "0.0000015",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Input Audio",
+                "price": "0.0000015",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Input Audio Cache",
+                "price": "0.000000075",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "unit",
+                "sku_label": "Web Search",
+                "price": "0.014",
+                "displayMultiplier": 1000,
+                "unitLabel": "/1K calls",
+                "isServerTool": true
+              }
+            ]
+          },
+          "server_tool_costs_discount_exempt": true,
+          "display_pricing": [
+            {
+              "kind": "token",
+              "sku_label": "Input Price",
+              "price": "0.0000015",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Output Price",
+              "price": "0.0000075",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Cache Read",
+              "price": "0.000000075",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Image Input",
+              "price": "0.0000015",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Input Audio",
+              "price": "0.0000015",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Input Audio Cache",
+              "price": "0.000000075",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "unit",
+              "sku_label": "Web Search",
+              "price": "0.014",
+              "displayMultiplier": 1000,
+              "unitLabel": "/1K calls",
+              "isServerTool": true
+            }
+          ],
+          "is_pricing_unresolved": false,
+          "is_hidden": false,
+          "is_private": false,
+          "is_byok_only": false,
+          "is_provisional": false,
+          "is_deranked": false,
+          "is_disabled": false,
+          "is_hipaa_eligible": false,
+          "supports_tool_parameters": true,
+          "supports_reasoning": true,
+          "supports_multipart": true,
+          "limit_rpm": 300,
+          "limit_rpd": null,
+          "has_completions": false,
+          "has_chat_completions": true,
+          "features": {
+            "supports_file_urls": true,
+            "supports_native_web_search": true,
+            "supports_base64_video_input": true,
+            "supports_video_urls": true,
+            "supports_input_audio": true,
+            "supports_tool_choice": {
+              "literal_none": true,
+              "literal_auto": true,
+              "literal_required": true,
+              "type_function": true
+            }
+          },
+          "supported_video_parameters": null,
+          "supported_image_parameters": null,
+          "supported_stt_parameters": null,
+          "supported_tts_output_parameters": null,
+          "supported_parameter_descriptors": null,
+          "provider_region": "global",
+          "declared_region": null,
+          "deprecation_date": null,
+          "discount_to_user": 0,
+          "allowed_passthrough_parameters": [],
+          "required_attestation_types": [],
+          "created_at": "2026-12-17T15:50:19.151Z",
+          "status": 0
+        },
+        "display_required_attestation_types": [],
+        "variant_deprecation_date": null,
+        "request_paths": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      "description": "",
+      "includeDefaultSystemPrompt": true,
+      "isStreaming": true,
+      "samplingParameters": {},
+      "isDisabled": false,
+      "isRemoved": false,
+      "createdAt": "2026-12-26T20:09:25.294Z",
+      "updatedAt": "2026-12-26T20:09:25.294Z",
+      "reasoning": {
+        "enabled": true
+      },
+      "plugins": []
+    },
+    "char-1798315765-kWrjtApeTOIpgLXcs7cH": {
+      "id": "char-1798315765-kWrjtApeTOIpgLXcs7cH",
+      "model": "mistralai/mistral-nemo",
+      "modelInfo": {
+        "slug": "mistralai/mistral-nemo",
+        "hf_slug": "mistralai/Mistral-Nemo-Instruct-2407",
+        "updated_at": "2026-09-09T16:35:28.107Z",
+        "created_at": "2024-07-19T00:00:00.000Z",
+        "hf_updated_at": null,
+        "name": "Mistral: Mistral Nemo",
+        "short_name": "Mistral Nemo",
+        "author": "mistralai",
+        "author_display_name": "Mistral",
+        "author_icon_uri": null,
+        "description": "A 12B parameter model with a 128k token context length built by Mistral in collaboration with NVIDIA.\n\nThe model is multilingual, supporting English, French, German, Spanish, Italian, Portuguese, Chinese, Japanese, Korean, Arabic, and Hindi.\n\nIt supports function calling and is released under the Apache 2.0 license.",
+        "model_version_group_id": null,
+        "context_length": 131072,
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "has_text_output": true,
+        "group": "Mistral",
+        "instruct_type": null,
+        "default_system": null,
+        "default_stops": [],
+        "hidden": false,
+        "router": null,
+        "warning_message": null,
+        "promotion_message": null,
+        "routing_error_message": null,
+        "required_attestation_types": [],
+        "is_private": false,
+        "permaslug": "mistralai/mistral-nemo",
+        "supports_reasoning": false,
+        "reasoning_config": {
+          "start_token": null,
+          "end_token": null
+        },
+        "features": {
+          "reasoning_config": {
+            "start_token": null,
+            "end_token": null
+          },
+          "chat_template_config": {}
+        },
+        "default_parameters": {
+          "temperature": 0.3
+        },
+        "default_order": [],
+        "quick_start_example_type": null,
+        "previews_by_modality": {},
+        "preview_thumbnail_url": null,
+        "preview_audio": null,
+        "author_flagship_modalities": [],
+        "is_trainable_text": true,
+        "is_trainable_image": null,
+        "knowledge_cutoff": "2024-04-30T00:00:00.000Z",
+        "limit_rpm": 0,
+        "limit_rpd": 0,
+        "endpoint": {
+          "id": "3a7bd110-77e6-43b7-aa15-c18f1f68feb8",
+          "name": "Io Net | mistralai/mistral-nemo",
+          "context_length": 131072,
+          "model": {
+            "slug": "mistralai/mistral-nemo",
+            "hf_slug": "mistralai/Mistral-Nemo-Instruct-2407",
+            "updated_at": "2026-09-09T16:35:28.107665+00:00",
+            "created_at": "2024-07-19T00:00:00+00:00",
+            "hf_updated_at": null,
+            "name": "Mistral: Mistral Nemo",
+            "short_name": "Mistral Nemo",
+            "author": "mistralai",
+            "author_display_name": "Mistral",
+            "author_icon_uri": null,
+            "description": "A 12B parameter model with a 128k token context length built by Mistral in collaboration with NVIDIA.\n\nThe model is multilingual, supporting English, French, German, Spanish, Italian, Portuguese, Chinese, Japanese, Korean, Arabic, and Hindi.\n\nIt supports function calling and is released under the Apache 2.0 license.",
+            "model_version_group_id": null,
+            "context_length": 131072,
+            "input_modalities": [
+              "text"
+            ],
+            "output_modalities": [
+              "text"
+            ],
+            "has_text_output": true,
+            "group": "Mistral",
+            "instruct_type": null,
+            "default_system": null,
+            "default_stops": [],
+            "hidden": false,
+            "router": null,
+            "warning_message": null,
+            "promotion_message": null,
+            "routing_error_message": null,
+            "required_attestation_types": [],
+            "is_private": false,
+            "permaslug": "mistralai/mistral-nemo",
+            "supports_reasoning": false,
+            "reasoning_config": {
+              "start_token": null,
+              "end_token": null
+            },
+            "features": {
+              "reasoning_config": {
+                "start_token": null,
+                "end_token": null
+              },
+              "chat_template_config": {}
+            },
+            "default_parameters": {
+              "temperature": 0.3
+            },
+            "default_order": [],
+            "quick_start_example_type": null,
+            "previews_by_modality": {},
+            "preview_thumbnail_url": null,
+            "preview_audio": null,
+            "author_flagship_modalities": [],
+            "is_trainable_text": true,
+            "is_trainable_image": null,
+            "knowledge_cutoff": "2024-04-30T00:00:00+00:00",
+            "limit_rpm": 0,
+            "limit_rpd": 0
+          },
+          "model_variant_slug": "mistralai/mistral-nemo",
+          "model_variant_permaslug": "mistralai/mistral-nemo",
+          "adapter_name": "IonetAdapter",
+          "provider_name": "Io Net",
+          "provider_info": {
+            "name": "Io Net",
+            "displayName": "io.net",
+            "slug": "io-net",
+            "baseUrl": "https://api.intelligence.io.solutions/api/openrouter/v1",
+            "dataPolicy": {
+              "training": false,
+              "trainingOpenRouter": false,
+              "retainsPrompts": false,
+              "canPublish": false,
+              "safetyRetention": false,
+              "verifiedZdr": false,
+              "hasRecordedPolicy": true,
+              "termsOfServiceURL": "https://io.net/terms",
+              "privacyPolicyURL": "https://io.net/privacy",
+              "requiresUserIDs": false
+            },
+            "headquarters": "US",
+            "datacenters": [],
+            "hasChatCompletions": true,
+            "hasCompletions": false,
+            "isAbortable": true,
+            "moderationRequired": false,
+            "requiredAttestationTypes": [],
+            "adapterName": "IonetAdapter",
+            "statusPageUrl": "https://status.io.net/",
+            "byokEnabled": true,
+            "isByokOnly": false,
+            "isPrivate": false,
+            "isProvisional": false,
+            "icon": {
+              "kind": "favicon",
+              "treatment": "color",
+              "url": "https://t0.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://io.net&size=256"
+            },
+            "sendClientIp": false,
+            "pricingStrategy": "openai_chat_completions"
+          },
+          "provider_permaslug": "io-net",
+          "provider_display_name": "io.net",
+          "provider_slug": "io-net/fp8",
+          "derived_service_tier": null,
+          "provider_model_id": "mistralai/Mistral-Nemo-Instruct-2407",
+          "quantization": "fp8",
+          "variant": "standard",
+          "is_free": false,
+          "can_abort": true,
+          "max_prompt_tokens": null,
+          "max_completion_tokens": 128000,
+          "max_tokens_per_image": null,
+          "supported_parameters": [
+            "max_tokens",
+            "temperature",
+            "seed",
+            "stop",
+            "min_p",
+            "top_k",
+            "top_p",
+            "presence_penalty",
+            "frequency_penalty",
+            "repetition_penalty",
+            "logprobs",
+            "top_logprobs",
+            "tools",
+            "tool_choice"
+          ],
+          "excluded_parameters": [],
+          "is_byok": false,
+          "moderation_required": false,
+          "data_policy": {
+            "training": false,
+            "trainingOpenRouter": false,
+            "retainsPrompts": false,
+            "canPublish": false,
+            "safetyRetention": false,
+            "verifiedZdr": false,
+            "termsOfServiceURL": "https://io.net/terms",
+            "privacyPolicyURL": "https://io.net/privacy"
+          },
+          "pricing": {
+            "prompt": "0.000000028",
+            "completion": "0.00000003",
+            "input_cache_read": "0.000000019",
+            "discount": 0,
+            "display_pricing": [
+              {
+                "kind": "token",
+                "sku_label": "Input Price",
+                "price": "0.000000028",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Output Price",
+                "price": "0.00000003",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              },
+              {
+                "kind": "token",
+                "sku_label": "Cache Read",
+                "price": "0.000000019",
+                "displayMultiplier": 1000000,
+                "unitLabel": "/M tokens"
+              }
+            ]
+          },
+          "server_tool_costs_discount_exempt": true,
+          "display_pricing": [
+            {
+              "kind": "token",
+              "sku_label": "Input Price",
+              "price": "0.000000028",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Output Price",
+              "price": "0.00000003",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            },
+            {
+              "kind": "token",
+              "sku_label": "Cache Read",
+              "price": "0.000000019",
+              "displayMultiplier": 1000000,
+              "unitLabel": "/M tokens"
+            }
+          ],
+          "is_pricing_unresolved": false,
+          "is_hidden": false,
+          "is_private": false,
+          "is_byok_only": false,
+          "is_provisional": false,
+          "is_deranked": false,
+          "is_disabled": false,
+          "is_hipaa_eligible": false,
+          "supports_tool_parameters": true,
+          "supports_reasoning": false,
+          "supports_multipart": true,
+          "limit_rpm": 1020,
+          "limit_rpd": null,
+          "has_completions": false,
+          "has_chat_completions": true,
+          "features": {
+            "supports_tool_choice": {
+              "literal_none": false,
+              "literal_auto": true,
+              "literal_required": true,
+              "type_function": true
+            }
+          },
+          "supported_video_parameters": null,
+          "supported_image_parameters": null,
+          "supported_stt_parameters": null,
+          "supported_tts_output_parameters": null,
+          "supported_parameter_descriptors": null,
+          "provider_region": null,
+          "declared_region": null,
+          "deprecation_date": null,
+          "discount_to_user": 0,
+          "allowed_passthrough_parameters": [],
+          "required_attestation_types": [],
+          "created_at": "2026-07-28T14:03:05.988Z",
+          "status": 0
+        },
+        "display_required_attestation_types": [],
+        "variant_deprecation_date": null,
+        "request_paths": [
+          "/api/v1/chat/completions",
+          "/api/v1/completions",
+          "/api/v1/messages",
+          "/api/v1/responses"
+        ]
+      },
+      "description": "",
+      "includeDefaultSystemPrompt": true,
+      "isStreaming": true,
+      "samplingParameters": {
+        "temperature": 0.3
+      },
+      "isDisabled": false,
+      "isRemoved": true,
+      "createdAt": "2026-12-26T20:09:25.294Z",
+      "updatedAt": "2026-12-26T20:09:49.880Z",
+      "reasoning": {
+        "enabled": false
+      },
+      "plugins": []
+    }
+  },
+  "messages": {
+    "msg-1798315765-YhyKwJWdL5pznPEwhybc": {
+      "id": "msg-1798315765-YhyKwJWdL5pznPEwhybc",
+      "context": "main-chat",
+      "contentType": "text",
+      "characterId": "USER",
+      "createdAt": "2026-12-26T20:09:25.402Z",
+      "updatedAt": "2026-12-26T20:09:25.402Z",
+      "isEdited": false,
+      "isRetrying": false,
+      "isCollapsed": false,
+      "type": "user",
+      "items": [
+        {
+          "id": "item-1798315765-zzU36NFjfbpjrZIYCKWk",
+          "type": "message"
+        }
+      ]
+    },
+    "msg-1798315765-WDs2iRZ4HCKaX5EaPQrz": {
+      "id": "msg-1798315765-WDs2iRZ4HCKaX5EaPQrz",
+      "parentMessageId": "msg-1798315765-YhyKwJWdL5pznPEwhybc",
+      "context": "main-chat",
+      "contentType": "text",
+      "characterId": "char-1798315765-Ag0A4Fkuvv65SmKUmqog",
+      "createdAt": "2026-12-26T20:09:25.403Z",
+      "updatedAt": "2026-12-26T20:09:25.608Z",
+      "isEdited": false,
+      "isRetrying": false,
+      "isCollapsed": false,
+      "type": "assistant",
+      "isGenerating": false,
+      "metadata": {
+        "plugins": [],
+        "variantSlug": "deepseek/deepseek-v3.2",
+        "requestedModel": "deepseek/deepseek-v3.2",
+        "serverTools": {
+          "webSearchEngine": "auto",
+          "webFetchEngine": "auto"
+        }
+      },
+      "items": [
+        {
+          "id": "a-msg-item-1798315765-VPVheUsFnLPzQSlFyfxC",
+          "type": "message",
+          "outputIndex": 0,
+          "sequenceIndex": 0
+        }
+      ]
+    },
+    "msg-1798315765-9XmvqIEKUANKxp7GUPTA": {
+      "id": "msg-1798315765-9XmvqIEKUANKxp7GUPTA",
+      "parentMessageId": "msg-1798315765-YhyKwJWdL5pznPEwhybc",
+      "context": "main-chat",
+      "contentType": "text",
+      "characterId": "char-1798315765-78WGHuPwUouZ5WYU8vwK",
+      "createdAt": "2026-12-26T20:09:25.404Z",
+      "updatedAt": "2026-12-26T20:09:53.893Z",
+      "isEdited": false,
+      "isRetrying": false,
+      "isCollapsed": false,
+      "type": "assistant",
+      "isGenerating": false,
+      "metadata": {
+        "plugins": [],
+        "variantSlug": "google/gemini-helium",
+        "requestedModel": "~google/gemini-flash-latest",
+        "serverTools": {
+          "webSearchEngine": "auto",
+          "webFetchEngine": "auto"
+        },
+        "generationId": "gen-1798315792-t1btPxnfFMu9PjcF1wqW",
+        "routerMetadata": {
+          "requested": "~google/gemini-flash-latest",
+          "strategy": "latest",
+          "region": "DFW",
+          "summary": "strategy=latest, available=10, selected=Google",
+          "attempt": 1,
+          "is_byok": false,
+          "endpoints": {
+            "total": 34,
+            "available": [
+              {
+                "provider": "Google",
+                "model": "google/gemini-helium-20261218",
+                "selected": true
+              },
+              {
+                "provider": "Google AI Studio",
+                "model": "google/gemini-helium-20261218",
+                "selected": false
+              },
+              {
+                "provider": "Google",
+                "model": "google/gemini-4-hydrogen-20261112",
+                "selected": false
+              },
+              {
+                "provider": "Google AI Studio",
+                "model": "google/gemini-4-hydrogen-20261112",
+                "selected": false
+              },
+              {
+                "provider": "Google",
+                "model": "google/gemini-3.8-flash-20260902",
+                "selected": false
+              },
+              {
+                "provider": "Google AI Studio",
+                "model": "google/gemini-3.8-flash-20260902",
+                "selected": false
+              },
+              {
+                "provider": "Google",
+                "model": "google/gemini-3.7-flash-20260813",
+                "selected": false
+              },
+              {
+                "provider": "Google AI Studio",
+                "model": "google/gemini-3.7-flash-20260813",
+                "selected": false
+              },
+              {
+                "provider": "Google",
+                "model": "google/gemini-3.6-flash-20260721",
+                "selected": false
+              },
+              {
+                "provider": "Google AI Studio",
+                "model": "google/gemini-3.6-flash-20260721",
+                "selected": false
+              }
+            ]
+          },
+          "pipeline": [
+            {
+              "type": "plugin",
+              "name": "latest-router",
+              "summary": "Resolved ~google/gemini-flash-latest to candidates google/gemini-helium-20261218, google/gemini-4-hydrogen-20261112, google/gemini-3.8-flash-20260902, google/gemini-3.7-flash-20260813, google/gemini-3.6-flash-20260721",
+              "data": {
+                "alias": "~google/gemini-flash-latest",
+                "candidates": [
+                  "google/gemini-helium-20261218",
+                  "google/gemini-4-hydrogen-20261112",
+                  "google/gemini-3.8-flash-20260902",
+                  "google/gemini-3.7-flash-20260813",
+                  "google/gemini-3.6-flash-20260721"
+                ]
+              }
+            },
+            {
+              "type": "server_tools",
+              "name": "server-tools",
+              "summary": "Server tools invoked (sdk): openrouter:web_search, openrouter:web_fetch",
+              "data": {
+                "mode": "sdk",
+                "tools": [
+                  "openrouter:web_search",
+                  "openrouter:web_fetch"
+                ]
+              }
+            }
+          ]
+        },
+        "tokensCount": 11,
+        "cost": "0.001086"
+      },
+      "items": [
+        {
+          "id": "msg_tmp_kqm07ta93n",
+          "outputIndex": 0,
+          "type": "message",
+          "sequenceIndex": 0
+        },
+        {
+          "id": "rs_tmp_5nkzb52tf65",
+          "outputIndex": 1,
+          "type": "reasoning",
+          "sequenceIndex": 1
+        }
+      ]
+    },
+    "msg-1798315765-fPuzlqbemRWsTwA6kXJR": {
+      "id": "msg-1798315765-fPuzlqbemRWsTwA6kXJR",
+      "parentMessageId": "msg-1798315765-YhyKwJWdL5pznPEwhybc",
+      "context": "main-chat",
+      "contentType": "text",
+      "characterId": "char-1798315765-kWrjtApeTOIpgLXcs7cH",
+      "createdAt": "2026-12-26T20:09:25.405Z",
+      "updatedAt": "2026-12-26T20:09:25.636Z",
+      "isEdited": false,
+      "isRetrying": false,
+      "isCollapsed": false,
+      "type": "assistant",
+      "isGenerating": false,
+      "metadata": {
+        "plugins": [],
+        "variantSlug": "mistralai/mistral-nemo",
+        "requestedModel": "mistralai/mistral-nemo",
+        "serverTools": {
+          "webSearchEngine": "auto",
+          "webFetchEngine": "auto"
+        }
+      },
+      "items": [
+        {
+          "id": "a-msg-item-1798315765-aQBDe546KmiCNMUInbl4",
+          "type": "message",
+          "outputIndex": 0,
+          "sequenceIndex": 0
+        }
+      ]
+    }
+  },
+  "items": {
+    "item-1798315765-zzU36NFjfbpjrZIYCKWk": {
+      "id": "item-1798315765-zzU36NFjfbpjrZIYCKWk",
+      "messageId": "msg-1798315765-YhyKwJWdL5pznPEwhybc",
+      "data": {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Just say \"Hi\" please"
+          }
+        ]
+      }
+    },
+    "a-msg-item-1798315765-VPVheUsFnLPzQSlFyfxC": {
+      "id": "a-msg-item-1798315765-VPVheUsFnLPzQSlFyfxC",
+      "messageId": "msg-1798315765-WDs2iRZ4HCKaX5EaPQrz",
+      "data": {
+        "role": "assistant",
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "refusal",
+            "refusal": "Failed to stream response, please try again later."
+          }
+        ]
+      }
+    },
+    "msg_tmp_kqm07ta93n": {
+      "id": "msg_tmp_kqm07ta93n",
+      "messageId": "msg-1798315765-9XmvqIEKUANKxp7GUPTA",
+      "data": {
+        "id": "msg_tmp_kqm07ta93n",
+        "type": "message",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Hi",
+            "annotations": [],
+            "logprobs": []
+          }
+        ]
+      }
+    },
+    "rs_tmp_5nkzb52tf65": {
+      "id": "rs_tmp_5nkzb52tf65",
+      "messageId": "msg-1798315765-9XmvqIEKUANKxp7GUPTA",
+      "data": {
+        "id": "rs_tmp_5nkzb52tf65",
+        "type": "reasoning",
+        "status": "completed",
+        "summary": [],
+        "encrypted_content": "AY89a18hTFX3BUkLuu1ylU63isxApNz7TOMUrnI0/4+IA54jAZFXtfdgONtAJz5mMFDmXHpSPcKU1bTCyvcYOSvXaa+5iHBT1ULS7xwvZvSdLgaF/uWlWax0o0U5YHQlKd9jHw5zQDSG80M5leH7gq1NAtSNjr8ewVfIssL8FRbdzVZg9Tuz6VHWQRhL5b030z+pYYHS7t1kbl7VbhZYLVGXaDRRvTdNBaQO6V3w1yHq8ivK+zP3hoJV+SqGqFDbCoqBx9J396S5LB6N3Zt++yFvlWn/.eyJlbmRwb2ludF9zbHVnIjoiZ29vZ2xlL2dlbWluaS1oZWxpdW0tMjAyNjEyMTh8Z29vZ2xlLXZlcnRleC9nbG9iYWwifQ"
+      }
+    },
+    "a-msg-item-1798315765-aQBDe546KmiCNMUInbl4": {
+      "id": "a-msg-item-1798315765-aQBDe546KmiCNMUInbl4",
+      "messageId": "msg-1798315765-fPuzlqbemRWsTwA6kXJR",
+      "data": {
+        "role": "assistant",
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "refusal",
+            "refusal": "Failed to stream response, please try again later."
+          }
+        ]
+      }
+    }
+  },
+  "artifacts": {},
+  "artifactFiles": {},
+  "artifactVersions": {},
+  "artifactFileContents": {}
+}

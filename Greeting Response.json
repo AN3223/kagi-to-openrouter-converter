@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "exported_at": "2026-12-26T20:08:26.156Z",
+  "conversation": {
+    "title": "Greeting Response",
+    "model_name": "deepseek-v4-1-flash",
+    "is_saved": false,
+    "is_shared": false,
+    "created_at": "2026-12-26T20:08:18.719259"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "content": "Respond \"Hi\"",
+      "created_at": "2026-12-26T20:08:18.739108"
+    },
+    {
+      "role": "assistant",
+      "content": "Hi",
+      "model_name": "deepseek-v4-1-flash",
+      "model_version": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+      "tokens_per_second": 12.43,
+      "tokens": 5516,
+      "cost_usd": 0.000558,
+      "duration_ms": 1168,
+      "created_at": "2026-12-26T20:08:18.759823",
+      "references": []
+    }
+  ]
+}
