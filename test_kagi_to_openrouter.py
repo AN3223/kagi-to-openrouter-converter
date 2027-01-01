@@ -671,6 +671,223 @@ class ModelResolutionTest(unittest.TestCase):
         self.assertEqual(character["modelInfo"]["author"], "deepseek")
 
 
+class ReverseConversionTest(unittest.TestCase):
+    def openrouter_export(self, **kwargs) -> dict:
+        kwargs.setdefault("rng", random.Random(7))
+        return convert(load(SAMPLE), **kwargs)
+
+    def test_converts_a_real_openrouter_export(self) -> None:
+        # This export holds three retries of one answer; two are failed streams
+        # that must not be mistaken for the reply.
+        kagi = k2o.convert_to_kagi(load(REFERENCE))
+        self.assertEqual(kagi["version"], 1)
+        self.assertEqual(kagi["conversation"]["title"], load(REFERENCE)["title"])
+        self.assertEqual([m["role"] for m in kagi["messages"]], ["user", "assistant"])
+        self.assertEqual(kagi["messages"][0]["content"], 'Just say "Hi" please')
+        self.assertEqual(kagi["messages"][1]["content"], "Hi")
+        self.assertEqual(
+            kagi["messages"][1]["model_name"], "~google/gemini-flash-latest"
+        )
+        self.assertEqual(kagi["messages"][1]["tokens"], 11)
+        self.assertAlmostEqual(kagi["messages"][1]["cost_usd"], 0.001086)
+        self.assertEqual(k2o.validate_kagi_export(kagi), [])
+
+    def test_failed_stream_text_is_kept_when_nothing_else_remains(self) -> None:
+        export = load(REFERENCE)
+        del export["messages"]["msg-1798315765-9XmvqIEKUANKxp7GUPTA"]
+        kagi = k2o.convert_to_kagi(export)
+        self.assertEqual(len(kagi["messages"]), 2)
+        self.assertIn("Failed to stream response", kagi["messages"][1]["content"])
+
+    def test_round_trip_preserves_kagi_fields(self) -> None:
+        original = load(SAMPLE)
+        back = k2o.convert_to_kagi(self.openrouter_export())
+        self.assertEqual(back["conversation"]["title"], original["conversation"]["title"])
+        self.assertEqual(
+            back["conversation"]["model_name"], original["conversation"]["model_name"]
+        )
+        self.assertEqual(len(back["messages"]), len(original["messages"]))
+        for before, after in zip(original["messages"], back["messages"]):
+            for key in (
+                "role",
+                "content",
+                "model_name",
+                "model_version",
+                "tokens",
+                "cost_usd",
+                "tokens_per_second",
+                "duration_ms",
+            ):
+                self.assertEqual(after.get(key), before.get(key), key)
+            # OpenRouter timestamps stop at milliseconds, so compare to that.
+            self.assertEqual(
+                after["created_at"][:23], before["created_at"][:23], "created_at"
+            )
+
+    def test_keeps_reasoning_and_citations(self) -> None:
+        export = self.openrouter_export()
+        assistant = next(
+            m for m in export["messages"].values() if m["type"] == "assistant"
+        )
+        reasoning_id = "rs-test"
+        export["items"][reasoning_id] = {
+            "id": reasoning_id,
+            "messageId": assistant["id"],
+            "data": {
+                "id": reasoning_id,
+                "type": "reasoning",
+                "status": "completed",
+                "content": [{"type": "reasoning_text", "text": "Thinking it over."}],
+                "summary": [],
+            },
+        }
+        message_item = next(
+            item
+            for item in export["items"].values()
+            if item["messageId"] == assistant["id"]
+            and item["data"]["type"] == "message"
+        )
+        message_item["data"]["content"][0]["annotations"] = [
+            {
+                "type": "url_citation",
+                "url": "https://example.org/apl",
+                "title": "APL",
+                "start_index": 2,
+                "end_index": 5,
+            }
+        ]
+        assistant["items"] = [
+            {"id": reasoning_id, "type": "reasoning", "outputIndex": 0, "sequenceIndex": 0},
+            {
+                "id": message_item["id"],
+                "type": "message",
+                "outputIndex": 1,
+                "sequenceIndex": 1,
+            },
+        ]
+
+        kagi = k2o.convert_to_kagi(export)
+        reply = kagi["messages"][1]
+        self.assertEqual(reply["reasoning"], "Thinking it over.")
+        self.assertEqual(
+            reply["references"],
+            [
+                {
+                    "title": "APL",
+                    "url": "https://example.org/apl",
+                    "start_index": 2,
+                    "end_index": 5,
+                }
+            ],
+        )
+
+    def test_keeps_the_deepest_branch(self) -> None:
+        export = self.openrouter_export()
+        assistant = next(
+            m for m in export["messages"].values() if m["type"] == "assistant"
+        )
+        retry = {
+            **assistant,
+            "id": "msg-retry",
+            "createdAt": "2026-12-26T20:08:30.000Z",
+            "items": [],
+        }
+        export["messages"]["msg-retry"] = retry
+        follow_up = {
+            "id": "msg-follow",
+            "parentMessageId": "msg-retry",
+            "context": "main-chat",
+            "contentType": "text",
+            "characterId": "USER",
+            "createdAt": "2026-12-26T20:09:00.000Z",
+            "updatedAt": "2026-12-26T20:09:00.000Z",
+            "isEdited": False,
+            "isRetrying": False,
+            "isCollapsed": False,
+            "type": "user",
+            "items": [{"id": "item-follow", "type": "message"}],
+        }
+        export["messages"]["msg-follow"] = follow_up
+        export["items"]["item-follow"] = {
+            "id": "item-follow",
+            "messageId": "msg-follow",
+            "data": {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "Try again"}],
+            },
+        }
+
+        kagi = k2o.convert_to_kagi(export)
+        self.assertEqual(len(kagi["messages"]), 3)
+        self.assertEqual(kagi["messages"][-1]["content"], "Try again")
+
+    def test_missing_timestamps_stay_ordered(self) -> None:
+        export = self.openrouter_export()
+        for message in export["messages"].values():
+            message.pop("createdAt", None)
+        kagi = k2o.convert_to_kagi(
+            export, exported_at=datetime(2026, 1, 1, tzinfo=timezone.utc)
+        )
+        first, second = (m["created_at"] for m in kagi["messages"])
+        self.assertEqual(first, "2026-01-01T00:00:00.000000")
+        self.assertEqual(second, "2026-01-01T00:00:01.000000")
+
+    def test_model_map_is_inverted_for_unrecorded_models(self) -> None:
+        export = self.openrouter_export(model_map={"deepseek-v4-1-flash": "vendor/slug"})
+        for message in export["messages"].values():
+            if isinstance(message.get("metadata"), dict):
+                message["metadata"].pop("kagiModelName", None)
+        kagi = k2o.convert_to_kagi(
+            export, model_map={"deepseek-v4-1-flash": "vendor/slug"}
+        )
+        self.assertEqual(kagi["messages"][1]["model_name"], "deepseek-v4-1-flash")
+
+    def test_rejects_a_kagi_export_as_input(self) -> None:
+        with self.assertRaises(k2o.ConversionError):
+            k2o.convert_to_kagi(load(SAMPLE))
+
+    def test_validate_kagi_export_reports_problems(self) -> None:
+        problems = k2o.validate_kagi_export(
+            {
+                "version": 1,
+                "conversation": {"title": 1, "model_name": "x"},
+                "messages": [{"role": "tool", "content": 5, "created_at": "nope"}],
+            }
+        )
+        self.assertTrue(any("conversation.title" in p for p in problems))
+        self.assertTrue(any("role" in p for p in problems))
+        self.assertTrue(any("content" in p for p in problems))
+        self.assertTrue(any("created_at" in p for p in problems))
+
+
+class ReverseCliTest(unittest.TestCase):
+    def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = k2o.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_writes_kagi_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "OpenRouter Chat.json"
+            source.write_text(REFERENCE.read_text(encoding="utf-8"), encoding="utf-8")
+            code, _, err = self.run_cli(["--to-kagi", str(source), "--check"])
+            self.assertEqual(code, 0, err)
+            target = Path(tmp) / "OpenRouter Chat-kagi.json"
+            self.assertTrue(target.exists())
+            self.assertEqual(load(target)["conversation"]["title"], "Just say \"Hi\" please")
+
+    def test_hints_at_to_kagi_for_an_openrouter_export(self) -> None:
+        code, _, err = self.run_cli([str(REFERENCE), "-o", "-"])
+        self.assertEqual(code, 2)
+        self.assertIn("--to-kagi", err)
+
+    def test_hints_at_dropping_to_kagi_for_a_kagi_export(self) -> None:
+        code, _, err = self.run_cli(["--to-kagi", str(SAMPLE), "-o", "-"])
+        self.assertEqual(code, 2)
+        self.assertIn("drop --to-kagi", err)
+
 class HelperTest(unittest.TestCase):
     def test_parse_timestamp(self) -> None:
         self.assertEqual(

@@ -15,6 +15,10 @@ Output (OpenRouter ``orpg.3.0`` schema): a flat store of ``characters`` (one per
 model), ``messages`` (conversation tree) and ``items`` (message/reasoning
 payloads), plus the empty artifact collections OpenRouter always writes.
 
+With ``--to-kagi`` the conversion runs the other way: an OpenRouter export is
+turned back into a Kagi conversation, keeping the longest branch of the message
+tree, the reasoning text, the citations and the usage numbers.
+
 Kagi model names are not OpenRouter ids, so each one is resolved against
 OpenRouter's public model catalog by default and the character gets the real
 ``modelInfo``; a chat whose character points at a model OpenRouter does not know
@@ -33,7 +37,7 @@ import string
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -764,6 +768,398 @@ def convert_export(
 
 
 # --------------------------------------------------------------------------- #
+# Reverse direction: OpenRouter chat export -> Kagi Assistant export
+# --------------------------------------------------------------------------- #
+
+
+def format_kagi_timestamp(moment: datetime) -> str:
+    """Format a timestamp the way Kagi writes it: microseconds, no offset."""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")
+
+
+def _conversation_chain(
+    messages: Mapping[str, Mapping[str, Any]],
+    items: Mapping[str, Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    """Return the root-to-leaf chain to keep, oldest first.
+
+    OpenRouter chats are trees (a retry adds a sibling), while a Kagi
+    conversation is a single line. Prefer the deepest branch, then one that
+    actually produced text: a failed retry leaves a ``refusal`` item behind and
+    must not shadow the reply that worked. The latest branch wins what is left.
+    """
+    children: dict[str, list[str]] = {message_id: [] for message_id in messages}
+    roots: list[str] = []
+    for message_id, entry in messages.items():
+        parent = entry.get("parentMessageId")
+        if isinstance(parent, str) and parent in messages:
+            children[parent].append(message_id)
+        else:
+            roots.append(message_id)
+    if not roots:
+        raise ConversionError("OpenRouter export has no root message")
+
+    best: list[str] = []
+    best_key: tuple[int, bool, float] | None = None
+    stack: list[tuple[str, list[str]]] = [(root, [root]) for root in roots]
+    while stack:
+        message_id, path = stack.pop()
+        if not children[message_id]:
+            entry = messages[message_id]
+            leaf_items = _message_items(entry, items)
+            text = _parts_text(leaf_items, "message", _TEXT_PART_TYPES)
+            moment = parse_timestamp(entry.get("createdAt"))
+            key = (len(path), bool(text), moment.timestamp() if moment else 0.0)
+            if best_key is None or key > best_key:
+                best_key, best = key, path
+            continue
+        for child in children[message_id]:
+            stack.append((child, path + [child]))
+    return [messages[message_id] for message_id in best]
+
+
+def _message_items(
+    entry: Mapping[str, Any], items: Mapping[str, Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Return an entry's items in output order, referenced or attributed."""
+    references = entry.get("items")
+    ordered: list[Mapping[str, Any]] = []
+    if isinstance(references, list) and references:
+        indexed = [
+            (index, reference)
+            for index, reference in enumerate(references)
+            if isinstance(reference, Mapping) and isinstance(reference.get("id"), str)
+        ]
+        if indexed and all(_is_int(ref.get("outputIndex")) for _, ref in indexed):
+            indexed.sort(
+                key=lambda pair: (
+                    pair[1]["outputIndex"],
+                    pair[1].get("sequenceIndex", 0)
+                    if _is_int(pair[1].get("sequenceIndex"))
+                    else 0,
+                )
+            )
+        for _, reference in indexed:
+            item = items.get(reference["id"])
+            if isinstance(item, Mapping):
+                ordered.append(item)
+    if ordered:
+        return ordered
+    message_id = entry.get("id")
+    return [
+        item
+        for item in items.values()
+        if isinstance(item, Mapping) and item.get("messageId") == message_id
+    ]
+
+
+def _text_parts(content: Any, wanted: frozenset[str]) -> str:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(
+        part["text"]
+        for part in content
+        if isinstance(part, Mapping)
+        and part.get("type") in wanted
+        and isinstance(part.get("text"), str)
+        and part["text"]
+    )
+
+
+def _parts_text(items: Iterable[Any], item_type: str, part_types: Iterable[str]) -> str:
+    """Join the text parts of every item of ``item_type``, in order.
+
+    A reasoning item carries its text in ``content`` or, when the model only
+    produced a summary, in ``summary``.
+    """
+    wanted = frozenset(part_types)
+    chunks: list[str] = []
+    for item in items:
+        data = item.get("data")
+        if not isinstance(data, Mapping) or data.get("type") != item_type:
+            continue
+        text = _text_parts(data.get("content"), wanted) or _text_parts(
+            data.get("summary"), wanted
+        )
+        if text:
+            chunks.append(text)
+    return "\n".join(chunks)
+
+
+def _refusal_text(items: Iterable[Any]) -> str:
+    """Return the message a failed generation left behind, if that is all there is."""
+    for item in items:
+        data = item.get("data")
+        if not isinstance(data, Mapping) or data.get("type") != "message":
+            continue
+        content = data.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, Mapping) or part.get("type") != "refusal":
+                continue
+            refusal = part.get("refusal")
+            if isinstance(refusal, str) and refusal:
+                return refusal
+    return ""
+
+
+def _items_to_references(items: Iterable[Any]) -> list[dict[str, Any]]:
+    """Collect ``url_citation`` annotations back into Kagi references."""
+    references: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        data = item.get("data")
+        if not isinstance(data, Mapping) or data.get("type") != "message":
+            continue
+        content = data.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if not isinstance(part, Mapping):
+                continue
+            annotations = part.get("annotations")
+            if not isinstance(annotations, list):
+                continue
+            for annotation in annotations:
+                if not isinstance(annotation, Mapping):
+                    continue
+                if annotation.get("type") != "url_citation":
+                    continue
+                url = annotation.get("url")
+                if not isinstance(url, str) or not url or url in seen:
+                    continue
+                seen.add(url)
+                title = annotation.get("title")
+                reference: dict[str, Any] = {
+                    "title": title if isinstance(title, str) and title else url,
+                    "url": url,
+                }
+                for key in ("start_index", "end_index"):
+                    if _is_int(annotation.get(key)):
+                        reference[key] = annotation[key]
+                references.append(reference)
+    return references
+
+
+def _kagi_model_name(
+    entry: Mapping[str, Any],
+    characters: Mapping[str, Mapping[str, Any]],
+    reverse_map: Mapping[str, str],
+) -> str:
+    """Recover the model name the way Kagi writes it."""
+    metadata = entry.get("metadata")
+    metadata = metadata if isinstance(metadata, Mapping) else {}
+    recorded = metadata.get("kagiModelName")
+    if isinstance(recorded, str) and recorded:
+        return recorded
+    character = characters.get(entry.get("characterId"))
+    slug = character.get("model") if isinstance(character, Mapping) else None
+    if not isinstance(slug, str) or not slug:
+        slug = metadata.get("requestedModel") or metadata.get("variantSlug") or ""
+        slug = slug if isinstance(slug, str) else ""
+    if not slug:
+        return ""
+    return reverse_map.get(slug, slug)
+
+
+def convert_to_kagi(
+    export: Mapping[str, Any],
+    *,
+    title: str | None = None,
+    model_map: Mapping[str, str] | None = None,
+    exported_at: datetime | None = None,
+    warn: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Convert an OpenRouter ``orpg.3.0`` export back into a Kagi export.
+
+    Only the deepest branch of the message tree survives, because a Kagi
+    conversation has no branches; ``model_map`` is inverted so slugs map back to
+    the Kagi names they were converted from.
+    """
+    if not isinstance(export, Mapping):
+        raise ConversionError("OpenRouter export must be a JSON object")
+    raw_messages = export.get("messages")
+    if not isinstance(raw_messages, Mapping) or not raw_messages:
+        raise ConversionError(
+            'OpenRouter export must contain a non-empty "messages" object'
+        )
+    messages = {
+        message_id: entry
+        for message_id, entry in raw_messages.items()
+        if isinstance(entry, Mapping)
+    }
+    characters = export.get("characters")
+    characters = characters if isinstance(characters, Mapping) else {}
+    raw_items = export.get("items")
+    items = raw_items if isinstance(raw_items, Mapping) else {}
+    reverse_map = {slug: name for name, slug in dict(model_map or {}).items()}
+
+    chain = _conversation_chain(messages, items)
+    now = exported_at or datetime.now(timezone.utc)
+    last_timestamp: datetime | None = None
+    out_messages: list[dict[str, Any]] = []
+
+    for entry in chain:
+        moment = parse_timestamp(entry.get("createdAt"))
+        if moment is None:
+            moment = (
+                last_timestamp + timedelta(seconds=1)
+                if last_timestamp
+                else parse_timestamp(export.get("exportedAt"))
+            )
+        timestamp = moment or now
+        last_timestamp = timestamp
+
+        entry_items = _message_items(entry, items)
+        role = entry.get("type")
+        role = role if role in _MESSAGE_TYPES else "user"
+        is_assistant = role == "assistant"
+        text = _parts_text(
+            entry_items,
+            "message",
+            {"output_text"} if is_assistant else _TEXT_PART_TYPES,
+        ) or (_refusal_text(entry_items) if is_assistant else "")
+        message: dict[str, Any] = {
+            "role": role,
+            "content": text,
+        }
+        if is_assistant:
+            metadata = entry.get("metadata")
+            metadata = metadata if isinstance(metadata, Mapping) else {}
+            message["model_name"] = _kagi_model_name(entry, characters, reverse_map)
+            character = characters.get(entry.get("characterId"))
+            model_info = (
+                character.get("modelInfo") if isinstance(character, Mapping) else None
+            )
+            version = metadata.get("kagiModelVersion")
+            if not (isinstance(version, str) and version) and isinstance(
+                model_info, Mapping
+            ):
+                version = model_info.get("permaslug")
+            if isinstance(version, str) and version:
+                message["model_version"] = version
+            speed = metadata.get("tokensPerSecond")
+            if _is_number(speed):
+                message["tokens_per_second"] = speed
+            tokens = metadata.get("tokensCount")
+            if _is_int(tokens):
+                message["tokens"] = tokens
+            cost = metadata.get("cost")
+            if isinstance(cost, str):
+                try:
+                    cost = float(cost)
+                except ValueError:
+                    cost = None
+            if _is_number(cost):
+                message["cost_usd"] = cost
+            duration = metadata.get("duration")
+            if _is_number(duration):
+                message["duration_ms"] = duration
+            reasoning = _parts_text(
+                entry_items, "reasoning", {"reasoning_text", "summary_text"}
+            )
+            if reasoning:
+                message["reasoning"] = reasoning
+        message["created_at"] = format_kagi_timestamp(timestamp)
+        if is_assistant:
+            message["references"] = _items_to_references(entry_items)
+        out_messages.append(message)
+
+    conversation = export.get("conversation")
+    conversation = conversation if isinstance(conversation, Mapping) else {}
+    conversation_title = (
+        title
+        or conversation.get("title")
+        or export.get("title")
+        or "OpenRouter chat"
+    )
+    model_name = ""
+    for message in out_messages:
+        if message["role"] == "assistant" and message.get("model_name"):
+            model_name = message["model_name"]
+    if not model_name:
+        model_name = conversation.get("model_name") or ""
+        if not isinstance(model_name, str):
+            model_name = ""
+        else:
+            model_name = reverse_map.get(model_name, model_name)
+    if warn and not model_name:
+        warn("no assistant message with a model; conversation.model_name is empty")
+
+    return {
+        "version": 1,
+        "exported_at": format_kagi_timestamp(now),
+        "conversation": {
+            "title": conversation_title,
+            "model_name": model_name,
+            "is_saved": False,
+            "is_shared": False,
+            "created_at": out_messages[0]["created_at"],
+        },
+        "messages": out_messages,
+    }
+
+
+def validate_kagi_export(export: Mapping[str, Any]) -> list[str]:
+    """Check that an object still looks like a Kagi conversation export."""
+    problems: list[str] = []
+    if not isinstance(export, Mapping):
+        return ["export must be a JSON object"]
+    if "version" not in export:
+        problems.append('missing "version"')
+    conversation = export.get("conversation")
+    if not isinstance(conversation, Mapping):
+        problems.append('missing "conversation" object')
+    else:
+        if not isinstance(conversation.get("title"), str):
+            problems.append("conversation.title must be a string")
+        if not isinstance(conversation.get("model_name"), str):
+            problems.append("conversation.model_name must be a string")
+    messages = export.get("messages")
+    if not isinstance(messages, list) or not messages:
+        problems.append('"messages" must be a non-empty array')
+        return problems
+    for index, message in enumerate(messages):
+        where = f"messages[{index}]"
+        if not isinstance(message, Mapping):
+            problems.append(f"{where} must be an object")
+            continue
+        role = message.get("role")
+        if role not in _MESSAGE_TYPES:
+            problems.append(f'{where}.role must be one of {sorted(_MESSAGE_TYPES)}')
+        content = message.get("content")
+        if not isinstance(content, (str, list)):
+            problems.append(f"{where}.content must be a string or a list of parts")
+        if parse_timestamp(message.get("created_at")) is None:
+            problems.append(f"{where}.created_at is not an ISO timestamp")
+        if role == "assistant":
+            if not isinstance(message.get("model_name"), str) or not message.get(
+                "model_name"
+            ):
+                problems.append(f"{where}.model_name must be a non-empty string")
+            references = message.get("references")
+            if references is not None:
+                if not isinstance(references, list):
+                    problems.append(f"{where}.references must be an array")
+                else:
+                    for ref_index, reference in enumerate(references):
+                        url = (
+                            reference.get("url")
+                            if isinstance(reference, Mapping)
+                            else None
+                        )
+                        if not isinstance(url, str) or not url:
+                            problems.append(
+                                f"{where}.references[{ref_index}].url must be a "
+                                "non-empty string"
+                            )
+    return problems
+
+
+# --------------------------------------------------------------------------- #
 # Validation
 # --------------------------------------------------------------------------- #
 
@@ -1045,9 +1441,17 @@ def _read_json(path: str, label: str) -> Any:
         raise ConversionError(f"{label} {path!r} is not valid JSON: {exc}") from exc
 
 
-def _default_output(input_path: str) -> str:
+def _is_kagi_export(data: Any) -> bool:
+    return (
+        isinstance(data, Mapping)
+        and isinstance(data.get("messages"), list)
+        and isinstance(data.get("conversation"), Mapping)
+    )
+
+
+def _default_output(input_path: str, suffix: str) -> str:
     source = Path(input_path)
-    return str(source.with_name(f"{source.stem}-openrouter.json"))
+    return str(source.with_name(f"{source.stem}{suffix}.json"))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1055,7 +1459,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="kagi_to_openrouter.py",
         description=(
             "Convert a Kagi conversation export into an OpenRouter chat export "
-            f"({TARGET_VERSION})."
+            f"({TARGET_VERSION}), or back with --to-kagi."
         ),
         epilog=(
             "examples:\n"
@@ -1064,14 +1468,24 @@ def build_parser() -> argparse.ArgumentParser:
             "  kagi_to_openrouter.py export.json --model-map models.json\n"
             "  kagi_to_openrouter.py --check 'OpenRouter Chat.json'\n"
             "  kagi_to_openrouter.py export.json --model-catalog models.json\n"
+            "  kagi_to_openrouter.py --to-kagi 'OpenRouter Chat.json'\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("input", help='Kagi export file ("-" reads stdin)')
+    parser.add_argument(
+        "input", help='Kagi export file, or an OpenRouter one with --to-kagi ("-" reads stdin)'
+    )
+    parser.add_argument(
+        "--to-kagi",
+        action="store_true",
+        help="read an OpenRouter export and write a Kagi conversation "
+        "(model catalog options are ignored; --model-map is inverted)",
+    )
     parser.add_argument(
         "-o",
         "--output",
-        help='output file ("-" writes stdout; default: "<input>-openrouter.json")',
+        help='output file ("-" writes stdout; default: "<input>-openrouter.json", '
+        'or "<input>-kagi.json" with --to-kagi)', 
     )
     parser.add_argument("-t", "--title", help="override the conversation title")
     parser.add_argument(
@@ -1145,7 +1559,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         source = _read_json(args.input, "input file")
-        if args.check and _is_openrouter_export(source):
+        # --check alone validates an existing export in place; with --to-kagi the
+        # input is always converted and it is the result that gets checked.
+        if args.check and not args.to_kagi and _is_openrouter_export(source):
             return _report_problems(validate_export(source))
         model_map = _read_json(args.model_map, "model map") if args.model_map else {}
         model_info = _read_json(args.model_info, "model info") if args.model_info else {}
@@ -1154,35 +1570,56 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(model_info, dict):
             raise ConversionError("model info must be a JSON object")
 
-        catalog = None
-        if not args.no_resolve_models:
-            try:
-                catalog = load_model_catalog(args.model_catalog)
-            except ConversionError as exc:
-                if args.model_catalog:
-                    raise
-                print(f"warning: {exc}; keeping Kagi model names", file=sys.stderr)
+        if args.to_kagi:
+            if _is_kagi_export(source):
+                raise ConversionError(
+                    "input already looks like a Kagi export; drop --to-kagi"
+                )
+            export = convert_to_kagi(
+                source,
+                title=args.title,
+                model_map=model_map,
+                warn=lambda message: print(f"warning: {message}", file=sys.stderr),
+            )
+        else:
+            if _is_openrouter_export(source):
+                raise ConversionError(
+                    "input looks like an OpenRouter export; add --to-kagi to "
+                    "convert it back into a Kagi conversation"
+                )
+            catalog = None
+            if not args.no_resolve_models:
+                try:
+                    catalog = load_model_catalog(args.model_catalog)
+                except ConversionError as exc:
+                    if args.model_catalog:
+                        raise
+                    print(f"warning: {exc}; keeping Kagi model names", file=sys.stderr)
 
-        export = convert_export(
-            source,
-            title=args.title,
-            model_map=model_map,
-            model_info=model_info,
-            catalog=catalog,
-            fallback_model=args.fallback_model,
-            keep_model_names=args.no_resolve_models,
-            rng=random.Random(args.seed) if args.seed is not None else None,
-            warn=lambda message: print(f"warning: {message}", file=sys.stderr),
-        )
+            export = convert_export(
+                source,
+                title=args.title,
+                model_map=model_map,
+                model_info=model_info,
+                catalog=catalog,
+                fallback_model=args.fallback_model,
+                keep_model_names=args.no_resolve_models,
+                rng=random.Random(args.seed) if args.seed is not None else None,
+                warn=lambda message: print(f"warning: {message}", file=sys.stderr),
+            )
     except ConversionError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    if args.check and _report_problems(validate_export(export)):
-        return 1
+    if args.check:
+        problems = validate_kagi_export(export) if args.to_kagi else validate_export(export)
+        if _report_problems(problems):
+            return 1
 
     rendered = json.dumps(export, indent=args.indent, ensure_ascii=False) + "\n"
-    output = args.output or _default_output(args.input)
+    output = args.output or _default_output(
+        args.input, "-kagi" if args.to_kagi else "-openrouter"
+    )
     if output == "-":
         sys.stdout.write(rendered)
     else:
