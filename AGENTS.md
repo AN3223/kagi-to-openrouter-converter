@@ -3,14 +3,19 @@
 ## Project
 
 Converts Kagi Assistant conversation exports (the "Greeting Response" schema) into
-OpenRouter chat exports (`orpg.3.0`).
+OpenRouter chat exports (`orpg.3.0`) and back, and into Open WebUI chat exports.
 
 ## Layout
 
-- `kagi_to_openrouter.py` — converter library + CLI (stdlib only, Python 3.10+).
+- `kagi_to_openrouter.py` — Kagi <-> OpenRouter converter library + CLI
+  (stdlib only, Python 3.10+). `--to-kagi` runs the reverse direction.
+- `kagi_to_openwebui.jq` — Kagi -> Open WebUI converter (jq 1.7 filter).
 - `test_kagi_to_openrouter.py` — unittest suite; no third-party test runner installed.
+- `test_kagi_to_openwebui.py` — unittest suite for the jq filter (skips without jq).
 - `Greeting Response.json` — sample Kagi export (input).
 - `OpenRouter Chat Sat Dec 26 2026.json` — reference OpenRouter export (target shape).
+- `chat-export-*.json` — reference Open WebUI export (target shape); a local
+  sample holding real conversation data, so it is not committed.
 
 ## Commands
 
@@ -20,6 +25,9 @@ python kagi_to_openrouter.py 'Greeting Response.json'  # write <stem>-openrouter
 python kagi_to_openrouter.py in.json -o - --seed 1     # deterministic ids, stdout
 python kagi_to_openrouter.py in.json --model-catalog models.json  # offline resolution
 python kagi_to_openrouter.py --check 'OpenRouter Chat.json'       # validate a file
+python kagi_to_openrouter.py --to-kagi 'OpenRouter Chat.json'  # OpenRouter -> Kagi
+jq -f kagi_to_openwebui.jq 'Greeting Response.json' > owui.json  # Kagi -> Open WebUI
+python -m unittest test_kagi_to_openwebui -v          # jq filter tests (needs jq 1.7)
 ```
 
 ## Format notes
@@ -51,3 +59,18 @@ python kagi_to_openrouter.py --check 'OpenRouter Chat.json'       # validate a f
   so `--check` runs those rules before an upload.
 - `test_shape_matches_reference_export` compares key sets against the reference
   export, so any new output field must also exist in that reference file.
+- The reverse direction keeps the deepest branch of the message tree (a Kagi
+  conversation is linear) and prefers a branch that produced text, because a
+  failed retry leaves a `refusal` item behind and would otherwise win on
+  `createdAt`; `conversation.model_name` prefers `metadata.kagiModelName`, so a
+  round trip restores the original Kagi name, and `--model-map` is inverted for
+  exports that do not carry it.
+- Open WebUI's import dialog posts rows to `/api/v1/chats/import`; the server
+  assigns the chat id and the message author, and reads only `chat.title`,
+  `chat.history.messages` and `history.currentId`. The jq filter therefore emits
+  a linear chain with positional ids (`kagi-1`, `kagi-2`, ...), `content` as the
+  joined reply text, `output` items for reasoning/message, Kagi `references` as
+  `sources`, and `usage.total_tokens`/`usage.cost` from Kagi's numbers.
+- Open WebUI's own export splits the model field: user turns carry `models:
+  [slug]`, replies carry `model: slug` plus `modelIdx`. Keep that split, since
+  the reference export always looks like this.
